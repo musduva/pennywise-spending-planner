@@ -9,8 +9,8 @@ const LEGACY_KEY = testRun ? 'pennywise-test-run-legacy' : 'pennywise-v1';
 if (testRun) { storage.removeItem(VAULT_KEY); storage.removeItem(LEGACY_KEY); }
 const PBKDF2_ITERATIONS = 310000;
 const defaultCurrencies = ['USD', 'EUR', 'PLN', 'TRY'];
-const categories = ['Food & dining', 'Groceries', 'Restaurants', 'Coffee & snacks', 'Housing', 'Rent', 'Mortgage', 'Utilities', 'Phone & internet', 'Transport', 'Public transport', 'Car & fuel', 'Parking', 'Shopping', 'Clothing', 'Household', 'Subscriptions', 'Bills', 'Insurance', 'Health', 'Personal care', 'Education', 'Childcare & family', 'Pets', 'Travel', 'Entertainment', 'Gifts & donations', 'Taxes & fees', 'Work', 'Other'];
-const icons = {'Food & dining':'◒', Housing:'⌂', Transport:'↗', Shopping:'◇', Bills:'▤', Health:'✚', Fun:'✧', Travel:'⌁', Other:'•'};
+const categories = ['Groceries', 'Transport', 'Restaurant', 'Shopping', 'Health', 'Services', 'Travel', 'Utilities', 'Entertainment', 'Other'];
+const icons = {Groceries:'◒', Restaurant:'♨', Transport:'↗', Shopping:'◇', Utilities:'▤', Health:'✚', Entertainment:'✧', Travel:'⌁', Services:'⚙', Other:'•'};
 let state = emptyState();
 let cryptoKey = null;
 let pendingImports = [];
@@ -29,7 +29,7 @@ function isCurrencyCode(value) {
 }
 function normalizeState(saved = {}) {
   const currency = isCurrencyCode(saved.currency) ? saved.currency.toUpperCase() : 'USD';
-  const expenses = (Array.isArray(saved.expenses) ? saved.expenses : []).map(x => ({ ...x, currency: isCurrencyCode(x.currency) ? x.currency.toUpperCase() : currency }));
+  const expenses = (Array.isArray(saved.expenses) ? saved.expenses : []).map(x => ({ ...x, category: categoryFor(`${x.note || ''} ${x.category || ''}`, x.category), currency: isCurrencyCode(x.currency) ? x.currency.toUpperCase() : currency }));
   const goals = (Array.isArray(saved.goals) ? saved.goals : []).map(x => ({ ...x, currency: isCurrencyCode(x.currency) ? x.currency.toUpperCase() : currency }));
   const currencies = [...new Set([...defaultCurrencies, ...(Array.isArray(saved.currencies) ? saved.currencies : []), currency, ...expenses.map(x => x.currency), ...goals.map(x => x.currency)].filter(isCurrencyCode).map(x => x.toUpperCase()))];
   return { expenses, goals, currency, currencies };
@@ -158,11 +158,12 @@ document.querySelector('#vaultForm').addEventListener('submit', async e => {
   e.preventDefault();
   const pass = document.querySelector('#vaultPassphrase').value, vault = storage.getItem(VAULT_KEY), err = document.querySelector('#vaultError');
   err.textContent = '';
+  let needsMigration = false;
   try {
     if (vault) {
       const record = JSON.parse(vault), salt = unb64(record.salt), key = await deriveKey(pass, salt);
       const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(record.iv) }, key, unb64(record.ciphertext));
-      state = normalizeState(JSON.parse(new TextDecoder().decode(plaintext))); cryptoKey = key;
+      const saved = JSON.parse(new TextDecoder().decode(plaintext)); state = normalizeState(saved); needsMigration = JSON.stringify(state) !== JSON.stringify(saved); cryptoKey = key;
     } else {
       if (pass.length < 8) throw new Error('Use a passphrase with at least 8 characters.');
       if (pass !== document.querySelector('#vaultConfirm').value) throw new Error('The passphrases do not match.');
@@ -172,14 +173,14 @@ document.querySelector('#vaultForm').addEventListener('submit', async e => {
       storage.removeItem(LEGACY_KEY);
     }
     document.querySelector('#vaultPassphrase').value = ''; document.querySelector('#vaultConfirm').value = '';
-    document.querySelector('#vaultScreen').hidden = true; document.body.classList.remove('locked'); render(); resetAutoLock();
+    document.querySelector('#vaultScreen').hidden = true; document.body.classList.remove('locked'); render(); resetAutoLock(); if (needsMigration) await save();
   } catch (error) {
     err.textContent = error.message && error.message.startsWith('Use a passphrase') || error.message === 'The passphrases do not match.' ? error.message : 'Could not unlock this vault. Check the passphrase and try again.';
   }
 });
 
 function openExpense(item) {
-  const form = document.querySelector('#expenseForm'); form.reset(); document.querySelector('#expenseId').value = item?.id || ''; document.querySelector('#expenseDialogTitle').textContent = item ? 'Edit expense details' : 'Add an expense'; document.querySelector('#expenseAmount').value = item?.amount || ''; document.querySelector('#expenseCategory').value = item?.category || 'Food & dining'; document.querySelector('#expenseDate').value = item?.date || new Date().toISOString().slice(0, 10); document.querySelector('#expenseNote').value = item?.note || ''; document.querySelector('#expenseCurrency').value = item?.currency || state.currency; document.querySelector('#expenseDialog').showModal(); setTimeout(() => { const amount = document.querySelector('#expenseAmount'); amount.focus(); amount.select?.(); }, 120);
+  const form = document.querySelector('#expenseForm'); form.reset(); document.querySelector('#expenseId').value = item?.id || ''; document.querySelector('#expenseDialogTitle').textContent = item ? 'Edit expense details' : 'Add an expense'; document.querySelector('#expenseAmount').value = item?.amount || ''; document.querySelector('#expenseCategory').value = item?.category || 'Restaurant'; document.querySelector('#expenseDate').value = item?.date || new Date().toISOString().slice(0, 10); document.querySelector('#expenseNote').value = item?.note || ''; document.querySelector('#expenseCurrency').value = item?.currency || state.currency; document.querySelector('#expenseDialog').showModal(); setTimeout(() => { const amount = document.querySelector('#expenseAmount'); amount.focus(); amount.select?.(); }, 120);
 }
 function openGoal(item) {
   document.querySelector('#goalForm').reset(); document.querySelector('#goalId').value = item?.id || ''; document.querySelector('#goalDialogTitle').textContent = item ? 'Edit savings goal' : 'Create a savings goal'; document.querySelector('#goalName').value = item?.name || ''; document.querySelector('#goalType').value = item?.type || 'purchase'; document.querySelector('#goalTarget').value = item?.target || ''; document.querySelector('#goalSaved').value = item?.saved || '0'; document.querySelector('#goalCurrency').value = item?.currency || state.currency; const future = new Date(); future.setMonth(future.getMonth() + 6); document.querySelector('#goalDate').value = item?.date || future.toISOString().slice(0, 10); document.querySelector('#goalDialog').showModal();
@@ -202,7 +203,7 @@ document.querySelector('#deleteAllExpensesButton').addEventListener('click', asy
 document.querySelector('#goalsList').addEventListener('click', async e => { const edit = e.target.dataset.editGoal, del = e.target.dataset.deleteGoal; if (edit) openGoal(state.goals.find(x => x.id === edit)); if (del && confirm('Delete this goal?')) { state.goals = state.goals.filter(x => x.id !== del); await save(); } });
 document.querySelector('#exportData').onclick = () => { const encrypted = storage.getItem(VAULT_KEY); if (!encrypted) return; const blob = new Blob([encrypted], { type: 'application/json' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'pennywise-encrypted-backup.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
 document.querySelector('#resetData').onclick = async () => { if (confirm('Clear all expenses and savings goals saved on this device?')) { const currency = state.currency, currencies = state.currencies; state = { expenses: [], goals: [], currency, currencies }; await save(); } };
-document.querySelector('#loadDemo').onclick = async () => { if (state.expenses.length && !confirm('Add sample expenses to the expenses already here?')) return; const now = new Date(), fmt = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, items = [['Food & dining',22,'Lunch',-1,2],['Transport',18,'Train pass',-1,5],['Shopping',64,'Household items',-1,9],['Food & dining',36,'Groceries',-1,13],['Bills',92,'Utilities',-1,17],['Fun',48,'Movie night',-1,21],['Food & dining',28,'Coffee and lunch',0,2],['Transport',24,'Rideshare',0,4],['Shopping',115,'New shoes',0,6],['Food & dining',41,'Groceries',0,8]]; items.forEach(([category, amount, note, offset, day]) => { const d = new Date(now.getFullYear(), now.getMonth() + offset, day); state.expenses.push({ id: crypto.randomUUID(), category, amount, note, date: fmt(d), currency: state.currency, created: Date.now() + Math.random() }); }); state.goals.push({ id: crypto.randomUUID(), name: 'Weekend getaway', type: 'purchase', target: 900, saved: 250, date: new Date(now.getFullYear(), now.getMonth() + 4, 15).toISOString().slice(0, 10), currency: state.currency }); await save(); };
+document.querySelector('#loadDemo').onclick = async () => { if (state.expenses.length && !confirm('Add sample expenses to the expenses already here?')) return; const now = new Date(), fmt = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, items = [['Restaurant',22,'Lunch',-1,2],['Transport',18,'Train pass',-1,5],['Shopping',64,'Household items',-1,9],['Groceries',36,'Lidl groceries',-1,13],['Utilities',92,'Utilities',-1,17],['Entertainment',48,'Movie night',-1,21],['Restaurant',28,'Coffee and lunch',0,2],['Transport',24,'Rideshare',0,4],['Shopping',115,'New shoes',0,6],['Groceries',41,'Groceries',0,8]]; items.forEach(([category, amount, note, offset, day]) => { const d = new Date(now.getFullYear(), now.getMonth() + offset, day); state.expenses.push({ id: crypto.randomUUID(), category, amount, note, date: fmt(d), currency: state.currency, created: Date.now() + Math.random() }); }); state.goals.push({ id: crypto.randomUUID(), name: 'Weekend getaway', type: 'purchase', target: 900, saved: 250, date: new Date(now.getFullYear(), now.getMonth() + 4, 15).toISOString().slice(0, 10), currency: state.currency }); await save(); };
 
 function normalizeMonthToken(token) { return token.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\.$/, '').slice(0, 3); }
 const monthNumbers = { jan:0, sty:0, oca:0, feb:1, lut:1, sub:1, mar:2, apr:3, kwi:3, nis:3, may:4, maj:4, jun:5, cze:5, haz:5, jul:6, lip:6, tem:6, aug:7, sie:7, agu:7, sep:8, wrz:8, eyl:8, oct:9, paz:9, eki:9, nov:10, lis:10, kas:10, dec:11, gru:11, ara:11 };
@@ -241,16 +242,29 @@ function parseAmount(raw) {
   else if (comma >= 0) normalized = cleaned.replace(/\./g, '').replace(',', '.');
   const value = Number(normalized); return Number.isFinite(value) ? { value: Math.abs(value), negative } : null;
 }
-function categoryFor(note) {
-  const text = note.toLowerCase();
-  if (/grocer|market|restaurant|cafe|coffee|food|bakery|lunch|dinner|biedronka|zabka|żabka|tesco|lidl|aldi|mcdonald/.test(text)) return 'Food & dining';
-  if (/uber|bolt|taxi|train|rail|metro|bus|tram|parking|fuel|petrol|gas station/.test(text)) return 'Transport';
-  if (/rent|mortgage|housing|landlord/.test(text)) return 'Housing';
-  if (/electric|utility|internet|mobile|phone|energy|water|bill/.test(text)) return 'Bills';
-  if (/pharmacy|doctor|clinic|health|medical|dentist/.test(text)) return 'Health';
-  if (/cinema|movie|netflix|spotify|game|theatre|theater|concert/.test(text)) return 'Fun';
-  if (/hotel|airline|flight|booking|airbnb/.test(text)) return 'Travel';
-  if (/shop|store|amazon|allegro|clothing|fashion/.test(text)) return 'Shopping';
+function categoryFor(note, previousCategory = '') {
+  const text = String(note || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (/\b(kfc|nowaczyk|yogoland)\b/.test(text)) return 'Restaurant';
+  if (/\b(lidl|biedronka|eko zakatek|zabka|tesco|aldi|kaufland|carrefour|walmart|grocery|groceries|supermarket|greengrocer|warzywniak|sklep spozywczy|zakupy spozywcze)\b/.test(text)) return 'Groceries';
+  if (/\b(banieczka|parking|parkowanie|uber|bolt|taxi|cab|train|rail|metro|bus|tram|pkp|fuel|petrol|gas station|paliwo|bilet|transport|rideshare)\b/.test(text)) return 'Transport';
+  if (/\b(restaurant|restauracja|restauracje|cafe|coffee|kawiarnia|bistro|pizzeria|kebab|mcdonald|burger king|lunch|dinner|takeaway|take out|wolt|glovo|food delivery|bar mleczny)\b/.test(text)) return 'Restaurant';
+  if (/\b(apteka|pharmacy|doctor|lekarz|klinika|clinic|health|medical|dentist|dentysta|szpital|hospital|zdrowie|apteczny)\b/.test(text)) return 'Health';
+  if (/\b(hotel|airline|flight|booking|airbnb|wakacje|holiday|travel|lotnisko|airport|nocleg|wycieczka)\b/.test(text)) return 'Travel';
+  if (/\b(electric|electricity|utility|utilities|internet|mobile|phone|energy|water|bill|czynsz|prad|gaz|woda|rachunek|rachunki|telekom|orange|play|t mobile)\b/.test(text)) return 'Utilities';
+  if (/\b(cinema|movie|netflix|spotify|game|theatre|theater|concert|kino|rozrywka|koncert|muzeum|museum|bilet do kina)\b/.test(text)) return 'Entertainment';
+  if (/\b(shop|store|amazon|allegro|clothing|fashion|shopping|odziez|ubrania|zakupy|drogeria|dm drogerie|rossmann|media markt|electronics|ikea)\b/.test(text)) return 'Shopping';
+  if (/\bkiosk\b/.test(text)) return 'Other';
+  if (/\b(service|services|usluga|serwis|repair|naprawa|salon|fryzjer|hairdresser|subscription|abonament|insurance|ubezpieczenie|bank fee|oplaty bankowe|rent|mortgage|housing|landlord|work|education|school|childcare|pets|tax|podatek|gift|donation)\b/.test(text)) return 'Services';
+  const old = String(previousCategory || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (/grocery/.test(old)) return 'Groceries';
+  if (/transport|parking|public transport|car & fuel/.test(old)) return 'Transport';
+  if (/food & dining|restaurant|coffee & snacks/.test(old)) return 'Restaurant';
+  if (/shopping|clothing|household/.test(old)) return 'Shopping';
+  if (/health|personal care/.test(old)) return 'Health';
+  if (/travel/.test(old)) return 'Travel';
+  if (/bill|utilit|phone|internet/.test(old)) return 'Utilities';
+  if (/fun|entertain/.test(old)) return 'Entertainment';
+  if (/housing|rent|mortgage|subscription|insurance|education|childcare|pet|tax|work|gift|donation/.test(old)) return 'Services';
   return 'Other';
 }
 function groupPdfLines(items) {
