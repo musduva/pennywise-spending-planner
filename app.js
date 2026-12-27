@@ -16,6 +16,8 @@ let cryptoKey = null;
 let pendingImports = [];
 let showAllExpenses = false;
 let unlockTimer = null;
+let pdfReadInProgress = false;
+let toastTimer = null;
 let viewed = new Date();
 viewed = new Date(viewed.getFullYear(), viewed.getMonth(), 1);
 
@@ -274,20 +276,31 @@ function renderImportRows() {
 document.querySelector('#importStatementButton').onclick = () => { pendingImports = []; document.querySelector('#statementFile').value = ''; document.querySelector('#statementStatus').textContent = 'Choose a PDF to read it on this device. The file is not uploaded or saved by Pennywise.'; document.querySelector('#importPreview').hidden = true; document.querySelector('#applyImport').disabled = true; document.querySelector('#statementDialog').showModal(); };
 async function readSelectedStatementFile(file) {
   const status = document.querySelector('#statementStatus');
-  if (!file) { status.textContent = 'No file is attached. Choose a PDF, then tap Read selected PDF.'; document.querySelector('#importPreview').hidden = true; document.querySelector('#applyImport').disabled = true; return; }
+  if (pdfReadInProgress) return;
+  if (!file) { status.textContent = 'No file is attached. Choose a PDF, then tap Read selected PDF.'; document.querySelector('#importPreview').hidden = true; return; }
   const size = file.size < 1024 * 1024 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
   document.querySelector('#importPreview').hidden = true; document.querySelector('#applyImport').disabled = true; pendingImports = [];
   if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') { status.textContent = `Selected file: ${file.name} (${size}). This is not a PDF.`; return; }
   if (!file.size) { status.textContent = `Selected file: ${file.name}, but iPhone attached an empty file. Download it to Files first, then choose it again.`; return; }
   if (file.size > 30 * 1024 * 1024) { status.textContent = `Selected file: ${file.name} (${size}). This file is over the 30 MB on-device limit.`; return; }
-  status.textContent = `Selected file: ${file.name} (${size}). Reading locally...`;
+  pdfReadInProgress = true; status.textContent = `Selected file: ${file.name} (${size}). Reading locally...`;
   try {
     const result = await readStatementPdf(file); pendingImports = result.rows;
     if (!pendingImports.length) { status.textContent = `Opened ${file.name} (${result.pageCount} page${result.pageCount === 1 ? '' : 's'}), but found no selectable transaction text. Scanned/image PDFs need OCR, which is not included.`; return; }
     for (const row of pendingImports) row.duplicate = state.expenses.some(x => x.date === row.date && Number(x.amount) === row.amount && (x.currency || state.currency) === result.currency && String(x.note || '').toLowerCase() === row.note.toLowerCase());
-    document.querySelector('#importCurrency').value = result.currency; status.textContent = `Read ${file.name} (${size}), ${result.pageCount} page${result.pageCount === 1 ? '' : 's'}, and found ${pendingImports.length} transactions on this device. Review below; the PDF is not uploaded or saved.`; document.querySelector('#importPreview').hidden = false; renderImportRows();
+    const currency = result.currency, selected = pendingImports.filter(x => x.included && !x.duplicate), duplicates = pendingImports.filter(x => x.duplicate).length, likelyIncoming = pendingImports.filter(x => !x.included && !x.duplicate).length;
+    if (selected.length) {
+      for (const row of selected) state.expenses.push({ id: crypto.randomUUID(), amount: row.amount, category: row.category, date: row.date, note: row.note, currency, created: Date.now(), imported: true });
+      if (!state.currencies.includes(currency)) state.currencies.push(currency); state.currency = currency;
+      const newest = [...selected].sort((a, b) => b.date.localeCompare(a.date))[0]; viewed = new Date(`${newest.date}T12:00:00`); viewed = new Date(viewed.getFullYear(), viewed.getMonth(), 1); showAllExpenses = true;
+    }
+    const count = selected.length; pendingImports = []; document.querySelector('#statementDialog').close();
+    if (count) { await save(); showToast(`Imported ${count} expense${count === 1 ? '' : 's'} from ${file.name}. Skipped ${duplicates} duplicate${duplicates === 1 ? '' : 's'} and ${likelyIncoming} likely incoming transaction${likelyIncoming === 1 ? '' : 's'}.`); }
+    else showToast(`No new expenses from ${file.name}. Pennywise found ${duplicates} duplicate${duplicates === 1 ? '' : 's'} and ${likelyIncoming} likely incoming transaction${likelyIncoming === 1 ? '' : 's'}.`);
   } catch (error) { console.error(error); status.textContent = `Selected file: ${file.name} (${size}), but could not read this PDF. It was not uploaded. Try downloading the statement to Files and selecting it again.`; }
+  finally { pdfReadInProgress = false; }
 }
+function showToast(message) { const toast = document.querySelector('#toast'); toast.textContent = message; toast.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, 7000); }
 document.querySelector('#statementFile').addEventListener('change', e => { readSelectedStatementFile(e.target.files?.[0]); });
 document.querySelector('#readStatementButton').addEventListener('click', () => { readSelectedStatementFile(document.querySelector('#statementFile').files?.[0]); });
 document.querySelector('#importRows').addEventListener('change', e => {
@@ -297,12 +310,7 @@ document.querySelector('#importRows').addEventListener('change', e => {
   document.querySelector('#applyImport').disabled = !pendingImports.some(x => x.included && !x.duplicate);
 });
 document.querySelector('#importCurrency').addEventListener('change', e => { const code = e.target.value.trim().toUpperCase(); if (!isCurrencyCode(code)) { alert('Enter a valid three-letter currency code.'); e.target.value = pendingImports[0]?.currency || state.currency; return; } e.target.value = code; renderImportRows(); });
-document.querySelector('#applyImport').onclick = async () => {
-  const currency = document.querySelector('#importCurrency').value.trim().toUpperCase(); if (!isCurrencyCode(currency)) { alert('Enter a valid statement currency.'); return; }
-  const selected = pendingImports.filter(x => x.included && !x.duplicate); if (!selected.length) return;
-  for (const row of selected) state.expenses.push({ id: crypto.randomUUID(), amount: row.amount, category: row.category, date: row.date, note: row.note, currency, created: Date.now(), imported: true });
-  if (!state.currencies.includes(currency)) state.currencies.push(currency); state.currency = currency; pendingImports = []; document.querySelector('#statementDialog').close(); await save();
-};
+
 
 document.querySelector('#settingsDialog .modal-copy').textContent = 'Expense records are encrypted with your passphrase and saved in this browser on this device. Nothing is synced to Pennywise servers. Lock the app when you are done.';
 document.querySelector('#exportData').textContent = 'Download encrypted backup';
