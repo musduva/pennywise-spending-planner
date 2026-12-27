@@ -1,30 +1,33 @@
 # Pennywise
 
-A small, phone-friendly spending tracker prototype. It runs in a browser and stores expenses and goals in that browser's local storage.
+A phone-friendly spending tracker. It stores an encrypted vault in the browser on each device and imports text-based statement PDFs locally.
 
-## Try it on a computer
+## Use on an iPhone
 
-Open `index.html` in a recent browser. The app works without a build step.
+1. Open the published HTTPS address in Safari.
+2. The first time, choose a passphrase of at least eight characters. Keep it safe: there is no password reset or server-side recovery.
+3. Use **Add expense** for manual entries, or **Import PDF** to select a Revolut statement.
+4. Review the extracted rows, correct categories, and uncheck anything that is not spending before importing.
+5. Use Safari's Share menu and choose **Add to Home Screen**.
 
-## Put it on an iPhone
+## Privacy and storage
 
-1. Publish these files to a static HTTPS host (for example, GitHub Pages or Netlify).
-2. Open the published address in Safari on the iPhone.
-3. Use Safari's Share menu and choose **Add to Home Screen**.
-4. Open Pennywise from the Home Screen. Enter an expense or tap **Or preview with sample data**.
-5. To try it with friends, share the URL. Each person's browser has its own separate local data.
+- The app has no server-side data store, accounts, analytics, or bank connection.
+- A selected PDF is read in the browser, then its file reference is released. The original PDF is not saved by Pennywise or uploaded to GitHub.
+- Approved transactions and goals are encrypted with AES-GCM using a key derived from the passphrase with PBKDF2, then stored in this browser on this device. The passphrase is not stored.
+- The app locks after five minutes idle and when it has been in the background for 30 seconds. You can also lock it with the lock button.
+- The page policy allows scripts, workers, and connections only from this site. PDF.js is bundled locally; the app does not load it from a CDN.
+- The encrypted backup is a ciphertext file. Keep it somewhere private. It cannot be opened without the passphrase.
+- Pennywise does not sync data to friends or other devices. Browser/device backup behavior is outside the app's control. Someone with access to the unlocked phone and the passphrase can view the data.
+- If a PDF is scanned rather than text-based, this version cannot extract it. It does not use cloud OCR.
 
-The first version is a web app, not an App Store app. Each person keeps their own data on their device. Data is not synced between devices or backed up automatically. The Settings menu can download a JSON backup.
+## Currency and statements
 
-## Future App Store route
+- Currency choices start with USD, EUR, PLN, and TRY; you can type another supported three-letter currency code.
+- Each expense and goal retains its own currency. Monthly totals and comparisons show one currency at a time; the app does not convert currencies.
+- PDF parsing can misread statement layouts. Review the preview before importing. Duplicate matching uses date, amount, currency, and description.
+- The imported PDF's raw text is not stored. Only rows you approve enter the encrypted vault.
 
-The current web version is a practical prototype and can be shared by URL. To submit an iPhone app to Apple's App Store, the next phase would package the app for iOS, test it on real iPhones, and use Apple's distribution workflow. That normally needs access to a Mac with Xcode (directly or through a hosted Mac build service), an Apple developer account, app privacy details, screenshots, and App Review. We would also need to choose how data sync and account deletion work before collecting or syncing anyone's financial data.
+## Libraries
 
-## First-version boundaries
-
-- Expenses are entered manually; there is no bank connection.
-- Insights compare recorded totals and categories. They are descriptive estimates, not financial advice.
-- Investment goals estimate contributions toward a target and assume no investment return.
-- Currency formatting is selectable; the app does not convert between currencies.
-- The currency picker starts with USD, EUR, PLN, and TRY. Type another supported three-letter currency code to add it to this device's choices.
-- Local browser storage is suitable for trying the prototype, not as the only copy of important financial records.
+The local PDF parser is Mozilla PDF.js `pdfjs-dist` 6.0.227. See `vendor/PDFJS-LICENSE.txt` for its Apache 2.0 license.

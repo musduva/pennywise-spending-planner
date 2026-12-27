@@ -5,11 +5,31 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f6f7f3">
   <meta name="description" content="A simple private spending and savings planner.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=3">
   <title>Pennywise — spending & goals</title>
 </head>
-<body>
+<body class="locked">
+  <section id="vaultScreen" class="vault-screen" aria-labelledby="vaultHeading">
+    <div class="vault-card">
+      <span class="brand-mark vault-mark">p</span>
+      <p class="eyebrow">PRIVATE ON THIS DEVICE</p>
+      <h1 id="vaultHeading">Unlock Pennywise</h1>
+      <p id="vaultMessage">Your expenses are encrypted on this device. Enter your passphrase to unlock them.</p>
+      <form id="vaultForm">
+        <label class="field-label" for="vaultPassphrase">Passphrase</label>
+        <input id="vaultPassphrase" type="password" minlength="8" autocomplete="current-password" required>
+        <div id="vaultConfirmWrap" hidden>
+          <label class="field-label" for="vaultConfirm">Confirm passphrase</label>
+          <input id="vaultConfirm" type="password" minlength="8" autocomplete="new-password">
+        </div>
+        <p id="vaultError" class="vault-error" role="alert"></p>
+        <button id="vaultSubmit" class="primary-button full-width" type="submit">Unlock my data</button>
+      </form>
+      <p class="vault-note">Your passphrase never leaves this browser. If you forget it, the encrypted records can’t be recovered. Lock after five minutes idle. Keep an encrypted backup in a safe place.</p>
+    </div>
+  </section>
   <div class="app-shell">
     <header class="topbar">
       <a class="brand" href="#home" aria-label="Pennywise home"><span class="brand-mark">p</span><span>Pennywise</span></a>
@@ -17,6 +37,7 @@
         <label class="currency-label" for="currency">Currency</label>
         <input id="currency" class="currency-input" type="search" list="currencyList" aria-label="Search or type currency code" title="Choose USD, EUR, PLN, or TRY, or type another three-letter currency code." autocomplete="off" spellcheck="false" value="USD">
         <datalist id="currencyList"></datalist>
+        <button class="icon-button lock-button" id="lockButton" aria-label="Lock Pennywise now" title="Lock Pennywise">&#128274;</button>
         <button class="icon-button" id="settingsButton" aria-label="Data and settings">•••</button>
       </div>
     </header>
@@ -62,7 +83,7 @@
           </section>
 
           <section class="panel transactions-panel">
-            <div class="section-heading"><div><p class="eyebrow">THE DETAILS</p><h2>Recent expenses</h2></div><button class="text-button" id="viewAllButton">View all</button></div>
+            <div class="section-heading"><div><p class="eyebrow">THE DETAILS</p><h2>Recent expenses</h2></div><div class="heading-actions"><button class="text-button" id="importStatementButton">Import PDF</button><button class="text-button" id="viewAllButton">View all</button></div></div>
             <div id="transactions" class="transaction-list"></div>
             <div id="emptyTransactions" class="empty-state"><span class="empty-icon">＋</span><h3>No expenses yet</h3><p>Start with one small entry. You can edit or remove it anytime.</p><button class="secondary-button" id="addFirstExpense">Add your first expense</button><button class="demo-button" id="loadDemo">Or preview with sample data</button></div>
           </section>
@@ -99,12 +120,27 @@
       <input type="hidden" id="goalId">
       <label class="field-label" for="goalName">What are you planning for?</label><input id="goalName" type="text" maxlength="40" placeholder="e.g. New laptop" required>
       <div class="form-row"><div><label class="field-label" for="goalType">Goal type</label><select id="goalType"><option value="purchase">Purchase</option><option value="investment">Investment contribution</option><option value="other">Other savings</option></select></div><div><label class="field-label" for="goalTarget">Target amount</label><input id="goalTarget" type="number" min="1" step="0.01" placeholder="2,000" required inputmode="decimal"></div></div>
+      <label class="field-label" for="goalCurrency">Goal currency</label><input id="goalCurrency" class="currency-input" type="search" list="currencyList" autocomplete="off" spellcheck="false" required>
       <div class="form-row"><div><label class="field-label" for="goalSaved">Already saved</label><input id="goalSaved" type="number" min="0" step="0.01" placeholder="0" value="0" inputmode="decimal"></div><div><label class="field-label" for="goalDate">Target date</label><input id="goalDate" type="date" required></div></div>
       <p class="form-hint">We’ll estimate the monthly amount needed to reach your target. Investment goals are contribution plans only; returns aren’t assumed.</p>
       <div class="modal-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" value="default">Save goal</button></div>
     </form>
   </dialog>
   <dialog id="settingsDialog" class="modal compact-modal"><form method="dialog"><div class="modal-heading"><div><p class="eyebrow">YOUR DEVICE</p><h2>Data and privacy</h2></div><button class="close-button" value="cancel" aria-label="Close">×</button></div><p class="modal-copy">Your expenses and goals are saved in this browser on this device. They aren’t synced or backed up. Clearing browser data may remove them.</p><button type="button" class="secondary-button full-width" id="exportData">Download a backup (JSON)</button><div class="modal-actions"><button class="primary-button" value="close">Done</button></div></form></dialog>
-  <script src="app.js?v=2"></script>
+  <dialog id="statementDialog" class="modal statement-modal">
+    <form method="dialog" id="statementForm">
+      <div class="modal-heading"><div><p class="eyebrow">ON-DEVICE IMPORT</p><h2>Review a statement</h2></div><button class="close-button" value="cancel" aria-label="Close">×</button></div>
+      <p class="modal-copy">Choose a text-based Revolut PDF. Pennywise reads it locally in this browser. The PDF isn’t uploaded or kept; only the transactions you approve are saved in the encrypted vault.</p>
+      <label class="field-label" for="statementFile">PDF statement</label><input id="statementFile" type="file" accept="application/pdf,.pdf">
+      <div id="statementStatus" class="import-status" role="status">Choose a statement to preview transactions.</div>
+      <div id="importPreview" hidden>
+        <div class="import-summary"><strong id="importCount">0 transactions found</strong><label for="importCurrency">Statement currency</label><input id="importCurrency" class="currency-input import-currency" type="search" list="currencyList" autocomplete="off" spellcheck="false"></div>
+        <p class="form-hint">Check the dates, amounts, and descriptions before importing. Uncheck transfers, refunds, or anything you don’t want counted as spending.</p>
+        <div id="importRows" class="import-rows"></div>
+      </div>
+      <div class="modal-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" id="applyImport" type="button" disabled>Import selected</button></div>
+    </form>
+  </dialog>
+  <script type="module" src="app.js?v=4"></script>
 </body>
 </html>

@@ -1,70 +1,288 @@
-const STORE_KEY = 'pennywise-v1';
-const defaultCurrencies = ['USD','EUR','PLN','TRY'];
-const icons = {'Food & dining':'◒',Housing:'⌂',Transport:'↗',Shopping:'◇',Bills:'▤',Health:'✚',Fun:'✧',Travel:'⌁',Other:'•'};
-const state = loadState();
+import * as pdfjsLib from './vendor/pdf.min.mjs';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
+
+const VAULT_KEY = 'pennywise-v2-vault';
+const LEGACY_KEY = 'pennywise-v1';
+const PBKDF2_ITERATIONS = 310000;
+const defaultCurrencies = ['USD', 'EUR', 'PLN', 'TRY'];
+const categories = ['Food & dining', 'Housing', 'Transport', 'Shopping', 'Bills', 'Health', 'Fun', 'Travel', 'Other'];
+const icons = {'Food & dining':'◒', Housing:'⌂', Transport:'↗', Shopping:'◇', Bills:'▤', Health:'✚', Fun:'✧', Travel:'⌁', Other:'•'};
+let state = emptyState();
+let cryptoKey = null;
+let pendingImports = [];
 let viewed = new Date();
 viewed = new Date(viewed.getFullYear(), viewed.getMonth(), 1);
 
-function loadState(){try{const saved=JSON.parse(localStorage.getItem(STORE_KEY))||{};const currencies=[...new Set([...defaultCurrencies,...(saved.currencies||[]),...(saved.currency?[saved.currency]:[])])];return{expenses:saved.expenses||[],goals:saved.goals||[],currency:saved.currency||'USD',currencies}}catch{return{expenses:[],goals:[],currency:'USD',currencies:[...defaultCurrencies]}}}
-function save(){localStorage.setItem(STORE_KEY,JSON.stringify(state));render()}
-function money(n){return new Intl.NumberFormat(undefined,{style:'currency',currency:state.currency,maximumFractionDigits:0}).format(n||0)}
-function precise(n){return new Intl.NumberFormat(undefined,{style:'currency',currency:state.currency,minimumFractionDigits:2,maximumFractionDigits:2}).format(n||0)}
-function currencyName(code){try{return new Intl.DisplayNames(undefined,{type:'currency'}).of(code)||code}catch{return code}}
-function currencySymbol(){try{return new Intl.NumberFormat(undefined,{style:'currency',currency:state.currency,currencyDisplay:'symbol'}).formatToParts(0).find(x=>x.type==='currency')?.value||state.currency}catch{return state.currency}}
-function monthKey(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`}
-function monthName(d){return d.toLocaleDateString(undefined,{month:'long',year:'numeric'})}
-function inMonth(item,d){return item.date.slice(0,7)===monthKey(d)}
-function getMonthExpenses(d){return state.expenses.filter(x=>inMonth(x,d))}
-function total(items){return items.reduce((a,x)=>a+Number(x.amount),0)}
-function escapeHtml(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function dateLabel(s){return new Date(`${s}T12:00:00`).toLocaleDateString(undefined,{month:'short',day:'numeric'})}
-function render(){
-  document.querySelector('#currency').value=state.currency;
-  document.querySelector('#currencySymbol').textContent=currencySymbol();
-  document.querySelector('#currencyList').innerHTML=state.currencies.map(code=>`<option value="${escapeHtml(code)}" label="${escapeHtml(currencyName(code))}"></option>`).join('');
-  const current=getMonthExpenses(viewed), prevDate=new Date(viewed.getFullYear(),viewed.getMonth()-1,1), prev=getMonthExpenses(prevDate);
-  const now=new Date(), isCurrent=monthKey(viewed)===monthKey(now), currentSum=total(current), prevSum=total(prev);
-  document.querySelector('#monthTitle').textContent=monthName(viewed);
-  document.querySelector('#currentTotal').textContent=money(currentSum);
-  const comparison=document.querySelector('#monthComparison');
-  if(!prev.length){comparison.textContent=current.length?'No expenses saved for the previous month':'Add expenses to see your month';comparison.className='comparison'}
-  else {const delta=currentSum-prevSum,pct=prevSum?Math.abs(delta/prevSum*100):0;comparison.textContent=delta===0?'About the same as last month':`${money(Math.abs(delta))} ${delta>0?'more':'less'} than last month${prevSum?` · ${Math.round(pct)}%`:''}`;comparison.className=`comparison ${delta>0?'bad':'good'}`}
-  const days=isCurrent?Math.max(1,now.getDate()):new Date(viewed.getFullYear(),viewed.getMonth()+1,0).getDate();
-  document.querySelector('#dailyAverage').textContent=money(currentSum/days);
-  document.querySelector('#dailyCaption').textContent=isCurrent?`Based on ${days} day${days===1?'':'s'} so far`:'Average per calendar day';
-  const prevMonthTotal=total(prev), progress=Math.min(100,prevMonthTotal?currentSum/prevMonthTotal*100:0);
-  document.querySelector('#spendProgress').style.width=`${progress}%`;document.querySelector('#spendProgress').classList.toggle('over',currentSum>prevMonthTotal&&prevMonthTotal>0);
-  document.querySelector('#progressText').textContent=prevMonthTotal?`${Math.round(progress)}% of last month’s spend`:current.length?'Expenses recorded':'Monthly spending trend';
-  document.querySelector('#previousTotalCaption').textContent=prevMonthTotal?money(prevMonthTotal):'vs last month';
-  const byCat={};current.forEach(x=>byCat[x.category]=(byCat[x.category]||0)+Number(x.amount));const ranked=Object.entries(byCat).sort((a,b)=>b[1]-a[1]);
-  document.querySelector('#topCategory').textContent=ranked[0]?.[0]||'—';document.querySelector('#topCategoryCaption').textContent=ranked[0]?`${money(ranked[0][1])} this month`:'Your biggest spending area';
-  renderInsights(current,prev,ranked,isCurrent);renderExpenses(current);renderGoals();
-  document.querySelector('#todayLabel').textContent=now.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}).toUpperCase();
+function emptyState() { return { expenses: [], goals: [], currency: 'USD', currencies: [...defaultCurrencies] }; }
+function isCurrencyCode(value) {
+  const code = String(value || '').trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(code)) return false;
+  try { new Intl.NumberFormat(undefined, { style: 'currency', currency: code }).format(1); return true; } catch { return false; }
 }
-function renderInsights(current,prev,ranked,isCurrent){
- const box=document.querySelector('#insights'),cur=total(current),old=total(prev),items=[];
- if(!current.length){box.innerHTML='<div class="empty-insight"><span class="empty-icon">✦</span><div><strong>Your first insight is one expense away</strong><p>Add a few expenses to compare this month with last month.</p></div></div>';return}
- if(prev.length){const diff=cur-old;if(Math.abs(diff)<1)items.push(['≈',`Spending is <strong>about even</strong> with ${monthName(new Date(viewed.getFullYear(),viewed.getMonth()-1,1))}.`]);else items.push([diff<0?'↓':'↑',`You spent <strong>${money(Math.abs(diff))} ${diff<0?'less':'more'}</strong> than last month${old?` (${Math.round(Math.abs(diff/old*100))}%)`:''}.`])}
- else items.push(['✦',`You’ve logged <strong>${money(cur)}</strong> so far${isCurrent?' this month':` in ${monthName(viewed)}`}. Add last month’s expenses to unlock a comparison.`]);
- if(ranked.length){const [cat,amt]=ranked[0],last=prev.filter(x=>x.category===cat).reduce((a,x)=>a+Number(x.amount),0);items.push(['◉',`<strong>${escapeHtml(cat)}</strong> is your largest category at ${money(amt)}${last?` (${amt>last?money(amt-last)+' above':money(last-amt)+' below'} last month)`:''}.`])}
- const potential=prev.length?Math.max(0,old-cur):0;
- if(potential>0)items.push(['↗',`If this lower spending pace continues, you could direct about <strong>${money(potential)}</strong> toward a goal this month. This is a simple estimate, not a budget.`]);
- else if(prev.length&&cur>old)items.push(['!',`Review the categories that rose this month to find a change that feels manageable.`]);
- box.innerHTML=items.map(([ico,txt])=>`<div class="insight-item"><span class="insight-bullet">${ico}</span><p>${txt}</p></div>`).join('');
+function normalizeState(saved = {}) {
+  const currency = isCurrencyCode(saved.currency) ? saved.currency.toUpperCase() : 'USD';
+  const expenses = (Array.isArray(saved.expenses) ? saved.expenses : []).map(x => ({ ...x, currency: isCurrencyCode(x.currency) ? x.currency.toUpperCase() : currency }));
+  const goals = (Array.isArray(saved.goals) ? saved.goals : []).map(x => ({ ...x, currency: isCurrencyCode(x.currency) ? x.currency.toUpperCase() : currency }));
+  const currencies = [...new Set([...defaultCurrencies, ...(Array.isArray(saved.currencies) ? saved.currencies : []), currency, ...expenses.map(x => x.currency), ...goals.map(x => x.currency)].filter(isCurrencyCode).map(x => x.toUpperCase()))];
+  return { expenses, goals, currency, currencies };
 }
-function renderExpenses(items){const list=document.querySelector('#transactions'),empty=document.querySelector('#emptyTransactions');const sorted=[...items].sort((a,b)=>b.date.localeCompare(a.date)||b.created-a.created);empty.style.display=sorted.length?'none':'block';list.innerHTML=sorted.slice(0,6).map(x=>`<div class="transaction-row"><span class="transaction-icon">${icons[x.category]||'•'}</span><div><div class="transaction-title">${escapeHtml(x.note||x.category)}</div><div class="transaction-meta">${escapeHtml(x.category)} · ${dateLabel(x.date)}</div></div><div class="transaction-actions"><button class="tiny-action" data-edit-expense="${x.id}">Edit</button><button class="tiny-action" data-delete-expense="${x.id}">Delete</button><span class="transaction-amount">−${money(Number(x.amount))}</span></div></div>`).join('');}
-function monthDiff(a,b){return (b.getFullYear()-a.getFullYear())*12+b.getMonth()-a.getMonth()}
-function renderGoals(){const list=document.querySelector('#goalsList'),empty=document.querySelector('#emptyGoals');empty.style.display=state.goals.length?'none':'block';list.innerHTML=state.goals.map(g=>{const target=Number(g.target),saved=Number(g.saved),remaining=Math.max(0,target-saved),goalDate=new Date(`${g.date}T12:00:00`),months=Math.max(1,monthDiff(new Date(),goalDate)+(goalDate.getDate()>new Date().getDate()?1:0)),perMonth=remaining/months,pct=Math.min(100,target?saved/target*100:0),type=g.type==='investment'?'Investment plan':g.type==='purchase'?'Purchase goal':'Savings goal';return `<div class="goal-item"><div class="goal-line"><div><span class="goal-name">${escapeHtml(g.name)}</span><span class="goal-type">${type} · due ${goalDate.toLocaleDateString(undefined,{month:'short',year:'numeric'})}</span></div><div class="goal-tools"><button class="tiny-action" data-edit-goal="${g.id}">Edit</button><button class="tiny-action" data-delete-goal="${g.id}">×</button></div></div><div class="goal-progress"><span style="width:${pct}%"></span></div><div class="goal-stats"><span>${money(saved)} saved</span><span>${money(target)} target</span></div><div class="goal-pace ${goalDate<new Date()&&remaining>0?'behind':''}">${remaining===0?'Goal reached 🎉':`${money(perMonth)}/month needed · ${money(remaining)} to go`}</div></div>`}).join('');}
-function openExpense(item){const form=document.querySelector('#expenseForm');form.reset();document.querySelector('#expenseId').value=item?.id||'';document.querySelector('#expenseDialogTitle').textContent=item?'Edit expense':'Add an expense';document.querySelector('#expenseAmount').value=item?.amount||'';document.querySelector('#expenseCategory').value=item?.category||'Food & dining';document.querySelector('#expenseDate').value=item?.date||new Date().toISOString().slice(0,10);document.querySelector('#expenseNote').value=item?.note||'';document.querySelector('#expenseDialog').showModal();setTimeout(()=>document.querySelector('#expenseAmount').focus(),50)}
-function openGoal(item){document.querySelector('#goalForm').reset();document.querySelector('#goalId').value=item?.id||'';document.querySelector('#goalDialogTitle').textContent=item?'Edit savings goal':'Create a savings goal';document.querySelector('#goalName').value=item?.name||'';document.querySelector('#goalType').value=item?.type||'purchase';document.querySelector('#goalTarget').value=item?.target||'';document.querySelector('#goalSaved').value=item?.saved||'0';const future=new Date();future.setMonth(future.getMonth()+6);document.querySelector('#goalDate').value=item?.date||future.toISOString().slice(0,10);document.querySelector('#goalDialog').showModal()}
-document.querySelector('#expenseForm').addEventListener('submit',e=>{e.preventDefault();const id=document.querySelector('#expenseId').value||crypto.randomUUID();const item={id,amount:Number(document.querySelector('#expenseAmount').value),category:document.querySelector('#expenseCategory').value,date:document.querySelector('#expenseDate').value,note:document.querySelector('#expenseNote').value.trim(),created:Date.now()};const i=state.expenses.findIndex(x=>x.id===id);if(i<0)state.expenses.push(item);else state.expenses[i]=item;document.querySelector('#expenseDialog').close();save()});
-document.querySelector('#goalForm').addEventListener('submit',e=>{e.preventDefault();const id=document.querySelector('#goalId').value||crypto.randomUUID();const item={id,name:document.querySelector('#goalName').value.trim(),type:document.querySelector('#goalType').value,target:Number(document.querySelector('#goalTarget').value),saved:Number(document.querySelector('#goalSaved').value||0),date:document.querySelector('#goalDate').value};const i=state.goals.findIndex(x=>x.id===id);if(i<0)state.goals.push(item);else state.goals[i]=item;document.querySelector('#goalDialog').close();save()});
-document.querySelector('#addExpenseTop').onclick=()=>openExpense();document.querySelector('#addFirstExpense').onclick=()=>openExpense();document.querySelector('#addGoalButton').onclick=()=>openGoal();document.querySelector('#createGoalEmpty').onclick=()=>openGoal();document.querySelector('#tipAction').onclick=()=>openGoal();
-document.querySelector('#previousMonth').onclick=()=>{viewed=new Date(viewed.getFullYear(),viewed.getMonth()-1,1);render()};document.querySelector('#nextMonth').onclick=()=>{viewed=new Date(viewed.getFullYear(),viewed.getMonth()+1,1);render()};document.querySelector('#thisMonthButton').onclick=()=>{const n=new Date();viewed=new Date(n.getFullYear(),n.getMonth(),1);render()};
-document.querySelector('#currency').onchange=e=>{const code=e.target.value.trim().toUpperCase(),supported=typeof Intl.supportedValuesOf==='function'?Intl.supportedValuesOf('currency'):null;if(!/^[A-Z]{3}$/.test(code)||(supported&&!supported.includes(code))){alert('Enter a valid three-letter currency code, such as PLN, TRY, JPY, or CHF.');e.target.value=state.currency;return}state.currency=code;if(!state.currencies.includes(code))state.currencies.push(code);save()};document.querySelector('#settingsButton').onclick=()=>document.querySelector('#settingsDialog').showModal();
-document.querySelector('#transactions').addEventListener('click',e=>{const edit=e.target.dataset.editExpense,del=e.target.dataset.deleteExpense;if(edit)openExpense(state.expenses.find(x=>x.id===edit));if(del&&confirm('Delete this expense?')){state.expenses=state.expenses.filter(x=>x.id!==del);save()}});
-document.querySelector('#goalsList').addEventListener('click',e=>{const edit=e.target.dataset.editGoal,del=e.target.dataset.deleteGoal;if(edit)openGoal(state.goals.find(x=>x.id===edit));if(del&&confirm('Delete this goal?')){state.goals=state.goals.filter(x=>x.id!==del);save()}});
-document.querySelector('#exportData').onclick=()=>{const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='pennywise-backup.json';a.click();URL.revokeObjectURL(a.href)};
-document.querySelector('#resetData').onclick=()=>{if(confirm('Clear all expenses and savings goals saved on this device?')){state.expenses=[];state.goals=[];save()}};
-document.querySelector('#loadDemo').onclick=()=>{if(state.expenses.length&& !confirm('Add sample expenses to the expenses already here?'))return;const now=new Date(),last=new Date(now.getFullYear(),now.getMonth()-1,1),fmt=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,items=[['Food & dining',22,'Lunch',-1,2],['Transport',18,'Train pass',-1,5],['Shopping',64,'Household items',-1,9],['Food & dining',36,'Groceries',-1,13],['Bills',92,'Utilities',-1,17],['Fun',48,'Movie night',-1,21],['Food & dining',28,'Coffee and lunch',0,2],['Transport',24,'Rideshare',0,4],['Shopping',115,'New shoes',0,6],['Food & dining',41,'Groceries',0,8]];items.forEach(([category,amount,note,offset,day])=>{const d=new Date(now.getFullYear(),now.getMonth()+offset,day);state.expenses.push({id:crypto.randomUUID(),category,amount,note,date:fmt(d),created:Date.now()+Math.random()})});state.goals.push({id:crypto.randomUUID(),name:'Weekend getaway',type:'purchase',target:900,saved:250,date:new Date(now.getFullYear(),now.getMonth()+4,15).toISOString().slice(0,10)});save()};
-render();
+function b64(bytes) { let binary = ''; for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte); return btoa(binary); }
+function unb64(value) { return Uint8Array.from(atob(value), c => c.charCodeAt(0)); }
+async function deriveKey(passphrase, salt) {
+  const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: PBKDF2_ITERATIONS, hash: 'SHA-256' }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function encryptVault(value, key, salt) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encoded = new TextEncoder().encode(JSON.stringify(value));
+  const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);
+  return { version: 2, iterations: PBKDF2_ITERATIONS, salt: b64(salt), iv: b64(iv), ciphertext: b64(encrypted) };
+}
+async function persistState() {
+  if (!cryptoKey) throw new Error('Vault is locked');
+  const current = JSON.parse(localStorage.getItem(VAULT_KEY));
+  const record = await encryptVault(state, cryptoKey, unb64(current.salt));
+  localStorage.setItem(VAULT_KEY, JSON.stringify(record));
+  render();
+}
+function save() { return persistState().catch(err => { console.error(err); lockVault(); }); }
+function money(n, code = state.currency) { return new Intl.NumberFormat(undefined, { style: 'currency', currency: code, maximumFractionDigits: 2 }).format(Number(n) || 0); }
+function currencyName(code) { try { return new Intl.DisplayNames(undefined, { type: 'currency' }).of(code) || code; } catch { return code; } }
+function currencySymbol(code = state.currency) { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: code, currencyDisplay: 'symbol' }).formatToParts(0).find(x => x.type === 'currency')?.value || code; } catch { return code; } }
+function monthKey(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
+function monthName(d) { return d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }); }
+function inMonth(item, d) { return item.date?.slice(0, 7) === monthKey(d); }
+function getMonthExpenses(d) { return state.expenses.filter(x => inMonth(x, d) && (x.currency || state.currency) === state.currency); }
+function total(items) { return items.reduce((a, x) => a + Number(x.amount), 0); }
+function escapeHtml(s = '') { return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c])); }
+function dateLabel(s) { return new Date(`${s}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }
+
+function render() {
+  document.querySelector('#currency').value = state.currency;
+  document.querySelector('#currencySymbol').textContent = currencySymbol();
+  document.querySelector('#currencyList').innerHTML = state.currencies.map(code => `<option value="${escapeHtml(code)}" label="${escapeHtml(currencyName(code))}"></option>`).join('');
+  const current = getMonthExpenses(viewed), prevDate = new Date(viewed.getFullYear(), viewed.getMonth() - 1, 1), prev = getMonthExpenses(prevDate);
+  const now = new Date(), isCurrent = monthKey(viewed) === monthKey(now), currentSum = total(current), prevSum = total(prev);
+  document.querySelector('#monthTitle').textContent = monthName(viewed);
+  document.querySelector('#currentTotal').textContent = money(currentSum);
+  const comparison = document.querySelector('#monthComparison');
+  if (!prev.length) { comparison.textContent = current.length ? 'No expenses saved for the previous month in this currency' : 'Add expenses to see your month'; comparison.className = 'comparison'; }
+  else { const delta = currentSum - prevSum, pct = prevSum ? Math.abs(delta / prevSum * 100) : 0; comparison.textContent = delta === 0 ? 'About the same as last month' : `${money(Math.abs(delta))} ${delta > 0 ? 'more' : 'less'} than last month${prevSum ? ` · ${Math.round(pct)}%` : ''}`; comparison.className = `comparison ${delta > 0 ? 'bad' : 'good'}`; }
+  const days = isCurrent ? Math.max(1, now.getDate()) : new Date(viewed.getFullYear(), viewed.getMonth() + 1, 0).getDate();
+  document.querySelector('#dailyAverage').textContent = money(currentSum / days);
+  document.querySelector('#dailyCaption').textContent = isCurrent ? `Based on ${days} day${days === 1 ? '' : 's'} so far` : 'Average per calendar day';
+  const progress = Math.min(100, prevSum ? currentSum / prevSum * 100 : 0);
+  document.querySelector('#spendProgress').style.width = `${progress}%`;
+  document.querySelector('#spendProgress').classList.toggle('over', currentSum > prevSum && prevSum > 0);
+  document.querySelector('#progressText').textContent = prevSum ? `${Math.round(progress)}% of last month’s spend` : current.length ? 'Expenses recorded' : 'Monthly spending trend';
+  document.querySelector('#previousTotalCaption').textContent = prevSum ? money(prevSum) : 'vs last month';
+  const byCat = {}; current.forEach(x => byCat[x.category] = (byCat[x.category] || 0) + Number(x.amount));
+  const ranked = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+  document.querySelector('#topCategory').textContent = ranked[0]?.[0] || '—';
+  document.querySelector('#topCategoryCaption').textContent = ranked[0] ? `${money(ranked[0][1])} this month` : 'Your biggest spending area';
+  renderInsights(current, prev, ranked, isCurrent); renderExpenses(current); renderGoals();
+  document.querySelector('#todayLabel').textContent = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).toUpperCase();
+}
+function renderInsights(current, prev, ranked, isCurrent) {
+  const box = document.querySelector('#insights'), cur = total(current), old = total(prev), items = [];
+  if (!current.length) { box.innerHTML = '<div class="empty-insight"><span class="empty-icon">✦</span><div><strong>Your first insight is one expense away</strong><p>Add a few expenses to compare this month with last month.</p></div></div>'; return; }
+  if (prev.length) { const diff = cur - old; if (Math.abs(diff) < 1) items.push(['≈', 'Spending is <strong>about even</strong> with last month.']); else items.push([diff < 0 ? '↓' : '↑', `You spent <strong>${money(Math.abs(diff))} ${diff < 0 ? 'less' : 'more'}</strong> than last month${old ? ` (${Math.round(Math.abs(diff / old * 100))}%)` : ''}.`]); }
+  else items.push(['✦', `You’ve logged <strong>${money(cur)}</strong> so far${isCurrent ? ' this month' : ` in ${monthName(viewed)}`}. Add last month’s expenses to unlock a comparison.`]);
+  if (ranked.length) { const [cat, amt] = ranked[0], last = prev.filter(x => x.category === cat).reduce((a, x) => a + Number(x.amount), 0); items.push(['◉', `<strong>${escapeHtml(cat)}</strong> is your largest category at ${money(amt)}${last ? ` (${amt > last ? money(amt - last) + ' above' : money(last - amt) + ' below'} last month)` : ''}.`]); }
+  const potential = prev.length ? Math.max(0, old - cur) : 0;
+  if (potential > 0) items.push(['↗', `If this lower spending pace continues, you could direct about <strong>${money(potential)}</strong> toward a goal this month. This is a simple estimate, not a budget.`]);
+  else if (prev.length && cur > old) items.push(['!', 'Review the categories that rose this month to find a change that feels manageable.']);
+  box.innerHTML = items.map(([ico, txt]) => `<div class="insight-item"><span class="insight-bullet">${ico}</span><p>${txt}</p></div>`).join('');
+}
+function renderExpenses(items) {
+  const list = document.querySelector('#transactions'), empty = document.querySelector('#emptyTransactions');
+  const sorted = [...items].sort((a, b) => b.date.localeCompare(a.date) || (b.created || 0) - (a.created || 0));
+  empty.style.display = sorted.length ? 'none' : 'block';
+  list.innerHTML = sorted.slice(0, 6).map(x => `<div class="transaction-row"><span class="transaction-icon">${icons[x.category] || '•'}</span><div><div class="transaction-title">${escapeHtml(x.note || x.category)}</div><div class="transaction-meta">${escapeHtml(x.category)} · ${dateLabel(x.date)}</div></div><div class="transaction-actions"><button class="tiny-action" data-edit-expense="${x.id}">Edit</button><button class="tiny-action" data-delete-expense="${x.id}">Delete</button><span class="transaction-amount">−${money(Number(x.amount), x.currency || state.currency)}</span></div></div>`).join('');
+}
+function monthDiff(a, b) { return (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth(); }
+function renderGoals() {
+  const list = document.querySelector('#goalsList'), empty = document.querySelector('#emptyGoals'); empty.style.display = state.goals.length ? 'none' : 'block';
+  list.innerHTML = state.goals.map(g => { const code = g.currency || state.currency, target = Number(g.target), saved = Number(g.saved), remaining = Math.max(0, target - saved), goalDate = new Date(`${g.date}T12:00:00`), months = Math.max(1, monthDiff(new Date(), goalDate) + (goalDate.getDate() > new Date().getDate() ? 1 : 0)), perMonth = remaining / months, pct = Math.min(100, target ? saved / target * 100 : 0), type = g.type === 'investment' ? 'Investment plan' : g.type === 'purchase' ? 'Purchase goal' : 'Savings goal'; return `<div class="goal-item"><div class="goal-line"><div><span class="goal-name">${escapeHtml(g.name)}</span><span class="goal-type">${type} · due ${goalDate.toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}</span></div><div class="goal-tools"><button class="tiny-action" data-edit-goal="${g.id}">Edit</button><button class="tiny-action" data-delete-goal="${g.id}">×</button></div></div><div class="goal-progress"><span style="width:${pct}%"></span></div><div class="goal-stats"><span>${money(saved, code)} saved</span><span>${money(target, code)} target</span></div><div class="goal-pace ${goalDate < new Date() && remaining > 0 ? 'behind' : ''}">${remaining === 0 ? 'Goal reached 🎉' : `${money(perMonth, code)}/month needed · ${money(remaining, code)} to go`}</div></div>`; }).join('');
+}
+
+function setVaultMode(mode, message = '') {
+  const creating = mode === 'create';
+  document.querySelector('#vaultHeading').textContent = creating ? 'Create your private vault' : 'Unlock Pennywise';
+  document.querySelector('#vaultMessage').textContent = message || (creating ? 'Choose a passphrase to encrypt your expenses on this device.' : 'Your expenses are encrypted on this device. Enter your passphrase to unlock them.');
+  document.querySelector('#vaultConfirmWrap').hidden = !creating;
+  document.querySelector('#vaultConfirm').required = creating;
+  document.querySelector('#vaultSubmit').textContent = creating ? 'Create encrypted vault' : 'Unlock my data';
+  document.querySelector('#vaultPassphrase').value = ''; document.querySelector('#vaultConfirm').value = ''; document.querySelector('#vaultError').textContent = '';
+}
+async function initVault() {
+  const vault = localStorage.getItem(VAULT_KEY), legacy = localStorage.getItem(LEGACY_KEY);
+  if (vault) setVaultMode('unlock');
+  else setVaultMode('create', legacy ? 'Create a passphrase to encrypt this device’s existing Pennywise data.' : undefined);
+  document.querySelector('#vaultScreen').hidden = false;
+  document.body.classList.add('locked');
+  document.querySelector('#vaultPassphrase').focus();
+}
+function lockVault() {
+  cryptoKey = null; state = emptyState(); pendingImports = [];
+  if (unlockTimer) clearTimeout(unlockTimer);
+  document.body.classList.add('locked');
+  document.querySelector('#vaultScreen').hidden = false;
+  setVaultMode('unlock');
+}
+function resetAutoLock() {
+  if (!cryptoKey) return;
+  clearTimeout(unlockTimer);
+  unlockTimer = setTimeout(lockVault, 5 * 60 * 1000);
+}
+document.addEventListener('pointerdown', resetAutoLock, { passive: true });
+document.addEventListener('keydown', resetAutoLock);
+document.addEventListener('visibilitychange', () => { if (document.hidden && cryptoKey) { clearTimeout(unlockTimer); unlockTimer = setTimeout(lockVault, 30000); } else if (cryptoKey) resetAutoLock(); });
+document.querySelector('#vaultForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const pass = document.querySelector('#vaultPassphrase').value, vault = localStorage.getItem(VAULT_KEY), err = document.querySelector('#vaultError');
+  err.textContent = '';
+  try {
+    if (vault) {
+      const record = JSON.parse(vault), salt = unb64(record.salt), key = await deriveKey(pass, salt);
+      const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(record.iv) }, key, unb64(record.ciphertext));
+      state = normalizeState(JSON.parse(new TextDecoder().decode(plaintext))); cryptoKey = key;
+    } else {
+      if (pass.length < 8) throw new Error('Use a passphrase with at least 8 characters.');
+      if (pass !== document.querySelector('#vaultConfirm').value) throw new Error('The passphrases do not match.');
+      const salt = crypto.getRandomValues(new Uint8Array(16)), key = await deriveKey(pass, salt), legacy = localStorage.getItem(LEGACY_KEY);
+      state = normalizeState(legacy ? JSON.parse(legacy) : emptyState()); cryptoKey = key;
+      localStorage.setItem(VAULT_KEY, JSON.stringify(await encryptVault(state, key, salt)));
+      localStorage.removeItem(LEGACY_KEY);
+    }
+    document.querySelector('#vaultPassphrase').value = ''; document.querySelector('#vaultConfirm').value = '';
+    document.querySelector('#vaultScreen').hidden = true; document.body.classList.remove('locked'); render(); resetAutoLock();
+  } catch (error) {
+    err.textContent = error.message && error.message.startsWith('Use a passphrase') || error.message === 'The passphrases do not match.' ? error.message : 'Could not unlock this vault. Check the passphrase and try again.';
+  }
+});
+
+function openExpense(item) {
+  const form = document.querySelector('#expenseForm'); form.reset(); document.querySelector('#expenseId').value = item?.id || ''; document.querySelector('#expenseDialogTitle').textContent = item ? 'Edit expense' : 'Add an expense'; document.querySelector('#expenseAmount').value = item?.amount || ''; document.querySelector('#expenseCategory').value = item?.category || 'Food & dining'; document.querySelector('#expenseDate').value = item?.date || new Date().toISOString().slice(0, 10); document.querySelector('#expenseNote').value = item?.note || ''; document.querySelector('#expenseDialog').showModal(); setTimeout(() => document.querySelector('#expenseAmount').focus(), 50);
+}
+function openGoal(item) {
+  document.querySelector('#goalForm').reset(); document.querySelector('#goalId').value = item?.id || ''; document.querySelector('#goalDialogTitle').textContent = item ? 'Edit savings goal' : 'Create a savings goal'; document.querySelector('#goalName').value = item?.name || ''; document.querySelector('#goalType').value = item?.type || 'purchase'; document.querySelector('#goalTarget').value = item?.target || ''; document.querySelector('#goalSaved').value = item?.saved || '0'; document.querySelector('#goalCurrency').value = item?.currency || state.currency; const future = new Date(); future.setMonth(future.getMonth() + 6); document.querySelector('#goalDate').value = item?.date || future.toISOString().slice(0, 10); document.querySelector('#goalDialog').showModal();
+}
+document.querySelector('#expenseForm').addEventListener('submit', async e => { e.preventDefault(); const id = document.querySelector('#expenseId').value || crypto.randomUUID(), item = { id, amount: Number(document.querySelector('#expenseAmount').value), category: document.querySelector('#expenseCategory').value, date: document.querySelector('#expenseDate').value, note: document.querySelector('#expenseNote').value.trim(), currency: state.currency, created: Date.now() }; const i = state.expenses.findIndex(x => x.id === id); if (i < 0) state.expenses.push(item); else state.expenses[i] = { ...state.expenses[i], ...item }; document.querySelector('#expenseDialog').close(); await save(); });
+document.querySelector('#goalForm').addEventListener('submit', async e => { e.preventDefault(); const currency = document.querySelector('#goalCurrency').value.trim().toUpperCase(); if (!isCurrencyCode(currency)) { alert('Enter a valid three-letter currency code.'); return; } if (!state.currencies.includes(currency)) state.currencies.push(currency); const id = document.querySelector('#goalId').value || crypto.randomUUID(), item = { id, name: document.querySelector('#goalName').value.trim(), type: document.querySelector('#goalType').value, target: Number(document.querySelector('#goalTarget').value), saved: Number(document.querySelector('#goalSaved').value || 0), date: document.querySelector('#goalDate').value, currency }; const i = state.goals.findIndex(x => x.id === id); if (i < 0) state.goals.push(item); else state.goals[i] = { ...state.goals[i], ...item }; document.querySelector('#goalDialog').close(); await save(); });
+document.querySelector('#addExpenseTop').onclick = () => openExpense(); document.querySelector('#addFirstExpense').onclick = () => openExpense(); document.querySelector('#addGoalButton').onclick = () => openGoal(); document.querySelector('#createGoalEmpty').onclick = () => openGoal(); document.querySelector('#tipAction').onclick = () => openGoal();
+document.querySelector('#previousMonth').onclick = () => { viewed = new Date(viewed.getFullYear(), viewed.getMonth() - 1, 1); render(); }; document.querySelector('#nextMonth').onclick = () => { viewed = new Date(viewed.getFullYear(), viewed.getMonth() + 1, 1); render(); }; document.querySelector('#thisMonthButton').onclick = () => { const n = new Date(); viewed = new Date(n.getFullYear(), n.getMonth(), 1); render(); };
+document.querySelector('#currency').onchange = async e => { const code = e.target.value.trim().toUpperCase(); if (!isCurrencyCode(code)) { alert('Enter a valid three-letter currency code, such as PLN, TRY, JPY, or CHF.'); e.target.value = state.currency; return; } state.currency = code; if (!state.currencies.includes(code)) state.currencies.push(code); await save(); };
+document.querySelector('#settingsButton').onclick = () => document.querySelector('#settingsDialog').showModal(); document.querySelector('#lockButton').onclick = lockVault;
+document.querySelector('#transactions').addEventListener('click', async e => { const edit = e.target.dataset.editExpense, del = e.target.dataset.deleteExpense; if (edit) openExpense(state.expenses.find(x => x.id === edit)); if (del && confirm('Delete this expense?')) { state.expenses = state.expenses.filter(x => x.id !== del); await save(); } });
+document.querySelector('#goalsList').addEventListener('click', async e => { const edit = e.target.dataset.editGoal, del = e.target.dataset.deleteGoal; if (edit) openGoal(state.goals.find(x => x.id === edit)); if (del && confirm('Delete this goal?')) { state.goals = state.goals.filter(x => x.id !== del); await save(); } });
+document.querySelector('#exportData').onclick = () => { const encrypted = localStorage.getItem(VAULT_KEY); if (!encrypted) return; const blob = new Blob([encrypted], { type: 'application/json' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'pennywise-encrypted-backup.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+document.querySelector('#resetData').onclick = async () => { if (confirm('Clear all expenses and savings goals saved on this device?')) { const currency = state.currency, currencies = state.currencies; state = { expenses: [], goals: [], currency, currencies }; await save(); } };
+document.querySelector('#loadDemo').onclick = async () => { if (state.expenses.length && !confirm('Add sample expenses to the expenses already here?')) return; const now = new Date(), fmt = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, items = [['Food & dining',22,'Lunch',-1,2],['Transport',18,'Train pass',-1,5],['Shopping',64,'Household items',-1,9],['Food & dining',36,'Groceries',-1,13],['Bills',92,'Utilities',-1,17],['Fun',48,'Movie night',-1,21],['Food & dining',28,'Coffee and lunch',0,2],['Transport',24,'Rideshare',0,4],['Shopping',115,'New shoes',0,6],['Food & dining',41,'Groceries',0,8]]; items.forEach(([category, amount, note, offset, day]) => { const d = new Date(now.getFullYear(), now.getMonth() + offset, day); state.expenses.push({ id: crypto.randomUUID(), category, amount, note, date: fmt(d), currency: state.currency, created: Date.now() + Math.random() }); }); state.goals.push({ id: crypto.randomUUID(), name: 'Weekend getaway', type: 'purchase', target: 900, saved: 250, date: new Date(now.getFullYear(), now.getMonth() + 4, 15).toISOString().slice(0, 10), currency: state.currency }); await save(); };
+
+function normalizeMonthToken(token) { return token.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\.$/, '').slice(0, 3); }
+const monthNumbers = { jan:0, sty:0, oca:0, feb:1, lut:1, sub:1, mar:2, apr:3, kwi:3, nis:3, may:4, maj:4, jun:5, cze:5, haz:5, jul:6, lip:6, tem:6, aug:7, sie:7, agu:7, sep:8, wrz:8, eyl:8, oct:9, paz:9, eki:9, nov:10, lis:10, kas:10, dec:11, gru:11, ara:11 };
+function extractDate(text) {
+  let m = text.match(/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/);
+  if (m) return { date: `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`, raw: m[0] };
+  m = text.match(/\b(\d{1,2})[/.](\d{1,2})[/.](20\d{2})\b/);
+  if (m) return { date: `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`, raw: m[0] };
+  m = text.match(/\b(\d{1,2})\s+([\p{L}.]+)\s+(20\d{2})\b/u);
+  if (m) { const month = monthNumbers[normalizeMonthToken(m[2])]; if (month !== undefined) return { date: `${m[3]}-${String(month + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`, raw: m[0] }; }
+  return null;
+}
+function parseAmount(raw) {
+  const negative = /[-−]/.test(raw), cleaned = raw.replace(/[^\d.,]/g, '');
+  const comma = cleaned.lastIndexOf(','), dot = cleaned.lastIndexOf('.');
+  let normalized = cleaned;
+  if (comma >= 0 && dot >= 0) { const decimal = comma > dot ? ',' : '.'; normalized = cleaned.replace(decimal === ',' ? /\./g : /,/g, '').replace(decimal, '.'); }
+  else if (comma >= 0) normalized = cleaned.replace(/\./g, '').replace(',', '.');
+  const value = Number(normalized); return Number.isFinite(value) ? { value: Math.abs(value), negative } : null;
+}
+function categoryFor(note) {
+  const text = note.toLowerCase();
+  if (/grocer|market|restaurant|cafe|coffee|food|bakery|lunch|dinner|biedronka|zabka|żabka|tesco|lidl|aldi|mcdonald/.test(text)) return 'Food & dining';
+  if (/uber|bolt|taxi|train|rail|metro|bus|tram|parking|fuel|petrol|gas station/.test(text)) return 'Transport';
+  if (/rent|mortgage|housing|landlord/.test(text)) return 'Housing';
+  if (/electric|utility|internet|mobile|phone|energy|water|bill/.test(text)) return 'Bills';
+  if (/pharmacy|doctor|clinic|health|medical|dentist/.test(text)) return 'Health';
+  if (/cinema|movie|netflix|spotify|game|theatre|theater|concert/.test(text)) return 'Fun';
+  if (/hotel|airline|flight|booking|airbnb/.test(text)) return 'Travel';
+  if (/shop|store|amazon|allegro|clothing|fashion/.test(text)) return 'Shopping';
+  return 'Other';
+}
+function groupPdfLines(items) {
+  const lines = [];
+  for (const item of items.filter(x => x.str && x.str.trim())) {
+    const x = item.transform?.[4] || 0, y = item.transform?.[5] || 0;
+    let line = lines.find(row => Math.abs(row.y - y) < 2.8);
+    if (!line) { line = { y, parts: [] }; lines.push(line); }
+    line.parts.push({ x, str: item.str.trim() });
+  }
+  return lines.sort((a, b) => b.y - a.y).map(line => ({ y: line.y, items: line.parts.sort((a, b) => a.x - b.x), text: line.parts.sort((a, b) => a.x - b.x).map(x => x.str).join(' ') }));
+}
+function guessCurrency(text) {
+  const codes = ['PLN','TRY','USD','EUR','GBP','CHF','CAD','AUD','JPY','SEK','NOK','DKK','CZK','HUF'];
+  for (const code of codes) if (new RegExp(`\\b${code}\\b`, 'i').test(text)) return code;
+  if (text.includes('zł') || text.toLowerCase().includes('zl')) return 'PLN';
+  if (text.includes('₺')) return 'TRY'; if (text.includes('€')) return 'EUR'; if (text.includes('£')) return 'GBP';
+  return state.currency;
+}
+async function readStatementPdf(file) {
+  const buffer = await file.arrayBuffer(), bytes = new Uint8Array(buffer), task = pdfjsLib.getDocument({ data: bytes, isEvalSupported: false, useSystemFonts: true, useWorkerFetch: false });
+  let documentPdf;
+  try {
+    documentPdf = await task.promise; const lines = [];
+    for (let pageNum = 1; pageNum <= documentPdf.numPages; pageNum++) { const page = await documentPdf.getPage(pageNum), content = await page.getTextContent(); lines.push(...groupPdfLines(content.items)); page.cleanup(); }
+    const fullText = lines.map(x => x.text).join('\n'), currency = guessCurrency(fullText), blocks = [];
+    for (const line of lines) { const date = extractDate(line.text); if (date) blocks.push({ date, y: line.y, lines: [line.text] }); else if (blocks.length && blocks[blocks.length - 1].y - line.y < 28) blocks[blocks.length - 1].lines.push(line.text); }
+    const candidates = [];
+    for (const block of blocks) {
+      const text = block.lines.join(' '), cleanDate = text.replace(block.date.raw, ' '), matches = [...cleanDate.matchAll(/[-−+]?\s*(?:\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:[.,]\d{2})/g)];
+      if (!matches.length) continue;
+      const rawAmount = matches[0][0], parsed = parseAmount(rawAmount); if (!parsed || parsed.value <= 0) continue;
+      let note = cleanDate.replace(rawAmount, ' ').replace(/\b(?:PLN|TRY|USD|EUR|GBP|CHF|CAD|AUD|JPY|SEK|NOK|DKK|CZK|HUF|money out|money in|balance|completed|card payment)\b/gi, ' ').replace(/[€£$₺]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (note.length > 100) note = note.slice(0, 100);
+      const likelyIncome = /\b(refund|salary|received|cashback|deposit|incoming|transfer in|interest)\b/i.test(note);
+      candidates.push({ id: crypto.randomUUID(), date: block.date.date, amount: parsed.value, note: note || 'Statement transaction', category: categoryFor(note), included: !likelyIncome, currency, source: 'PDF statement' });
+    }
+    const unique = new Map(); for (const row of candidates) unique.set(`${row.date}|${row.amount}|${row.note.toLowerCase()}`, row);
+    return { rows: [...unique.values()], currency, pageCount: documentPdf.numPages };
+  } finally { try { await documentPdf?.destroy(); } catch {} try { await task.destroy(); } catch {} bytes.fill(0); }
+}
+function renderImportRows() {
+  const host = document.querySelector('#importRows');
+  host.innerHTML = pendingImports.map((row, i) => `<div class="import-row"><input type="checkbox" data-import-check="${i}" ${row.included ? 'checked' : ''} aria-label="Include ${escapeHtml(row.note)}"><div class="import-row-main"><div class="import-row-title">${escapeHtml(row.note)}</div><div class="import-row-meta">${dateLabel(row.date)} · ${escapeHtml(row.date)}${row.duplicate ? ' · already in Pennywise' : ''}</div></div><div class="import-amount">${money(row.amount, document.querySelector('#importCurrency').value || row.currency)}</div><select data-import-category="${i}" aria-label="Category for ${escapeHtml(row.note)}">${categories.map(c => `<option ${c === row.category ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}</select></div>`).join('');
+  document.querySelector('#importCount').textContent = `${pendingImports.length} transaction${pendingImports.length === 1 ? '' : 's'} found`;
+  document.querySelector('#applyImport').disabled = !pendingImports.some(x => x.included && !x.duplicate);
+}
+document.querySelector('#importStatementButton').onclick = () => { pendingImports = []; document.querySelector('#statementFile').value = ''; document.querySelector('#statementStatus').textContent = 'Choose a text-based statement PDF. The file stays in this browser.'; document.querySelector('#importPreview').hidden = true; document.querySelector('#applyImport').disabled = true; document.querySelector('#statementDialog').showModal(); };
+document.querySelector('#statementFile').addEventListener('change', async e => {
+  const file = e.target.files?.[0]; if (!file) return;
+  const status = document.querySelector('#statementStatus'); status.textContent = 'Reading PDF locally…'; document.querySelector('#importPreview').hidden = true; document.querySelector('#applyImport').disabled = true;
+  try {
+    const result = await readStatementPdf(file); pendingImports = result.rows;
+    if (!pendingImports.length) { status.textContent = 'No selectable transaction text was found. This may be a scanned PDF; OCR is not included because it would need a separate on-device model.'; return; }
+    for (const row of pendingImports) row.duplicate = state.expenses.some(x => x.date === row.date && Number(x.amount) === row.amount && (x.currency || state.currency) === result.currency && String(x.note || '').toLowerCase() === row.note.toLowerCase());
+    document.querySelector('#importCurrency').value = result.currency; status.textContent = `${result.pageCount} page${result.pageCount === 1 ? '' : 's'} read on this device. Review before importing; the PDF has been discarded from the app.`; document.querySelector('#importPreview').hidden = false; renderImportRows();
+  } catch (error) { console.error(error); status.textContent = 'Could not read this PDF. It has not been uploaded. Try a text-based Revolut statement PDF.'; }
+  finally { e.target.value = ''; }
+});
+document.querySelector('#importRows').addEventListener('change', e => {
+  const check = e.target.dataset.importCheck, cat = e.target.dataset.importCategory;
+  if (check !== undefined) pendingImports[Number(check)].included = e.target.checked;
+  if (cat !== undefined) pendingImports[Number(cat)].category = e.target.value;
+  document.querySelector('#applyImport').disabled = !pendingImports.some(x => x.included && !x.duplicate);
+});
+document.querySelector('#importCurrency').addEventListener('change', e => { const code = e.target.value.trim().toUpperCase(); if (!isCurrencyCode(code)) { alert('Enter a valid three-letter currency code.'); e.target.value = pendingImports[0]?.currency || state.currency; return; } e.target.value = code; renderImportRows(); });
+document.querySelector('#applyImport').onclick = async () => {
+  const currency = document.querySelector('#importCurrency').value.trim().toUpperCase(); if (!isCurrencyCode(currency)) { alert('Enter a valid statement currency.'); return; }
+  const selected = pendingImports.filter(x => x.included && !x.duplicate); if (!selected.length) return;
+  for (const row of selected) state.expenses.push({ id: crypto.randomUUID(), amount: row.amount, category: row.category, date: row.date, note: row.note, currency, created: Date.now(), imported: true });
+  if (!state.currencies.includes(currency)) state.currencies.push(currency); state.currency = currency; pendingImports = []; document.querySelector('#statementDialog').close(); await save();
+};
+
+document.querySelector('#settingsDialog .modal-copy').textContent = 'Expense records are encrypted with your passphrase and saved in this browser on this device. Nothing is synced to Pennywise servers. Lock the app when you are done.';
+document.querySelector('#exportData').textContent = 'Download encrypted backup';
+initVault();
