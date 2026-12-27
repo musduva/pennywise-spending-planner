@@ -8,7 +8,8 @@ A phone-friendly spending tracker. It stores an encrypted vault in the browser o
 2. The first time, choose a passphrase of at least eight characters. Keep it safe: there is no password reset or server-side recovery.
 3. Use **Add expense** for manual entries, or **Import PDF** to select a Revolut statement.
 4. Pennywise reads the PDF on this device and imports detected expense transactions automatically. Duplicate rows and likely incoming payments are skipped.
-5. Use Safari's Share menu and choose **Add to Home Screen**.
+5. Amounts of 100,000 or more (in the statement currency) are held out of automatic import for manual checking. Use **Delete all** in Recent expenses to clear expense records; savings goals stay intact.
+6. Use Safari's Share menu and choose **Add to Home Screen**.
 
 ## Privacy and storage
 
@@ -27,6 +28,7 @@ A phone-friendly spending tracker. It stores an encrypted vault in the browser o
 - Each expense and goal retains its own currency. Monthly totals and comparisons show one currency at a time; the app does not convert currencies.
 - PDF parsing supports numeric and named-month dates. If text is found but the layout cannot be mapped, the app shows a temporary on-device text preview to help diagnose the format.
 - Duplicate matching uses date, amount, currency, and description. Likely incoming payments are skipped; detected expense rows are saved in the encrypted vault automatically.
+- Statement summary and balance rows are filtered. Unusually large detected amounts (100,000+) are not automatically imported, to reduce the chance that a balance or malformed row distorts spending totals.
 
 ## Libraries
 

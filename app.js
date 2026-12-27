@@ -110,6 +110,7 @@ function renderExpenses(items) {
   const viewAllButton = document.querySelector('#viewAllButton');
   viewAllButton.hidden = allForCurrency.length <= 6;
   viewAllButton.textContent = showAllExpenses ? 'Show recent' : 'View all';
+  document.querySelector('#deleteAllExpensesButton').hidden = state.expenses.length === 0;
   empty.style.display = sorted.length ? 'none' : 'block';
   list.innerHTML = (showAllExpenses ? sorted : sorted.slice(0, 6)).map(x => `<div class="transaction-row" data-open-expense="${x.id}" role="button" tabindex="0" aria-label="Edit ${escapeHtml(x.note || x.category)}, ${money(Number(x.amount), x.currency || state.currency)}"><span class="transaction-icon">${icons[x.category] || '•'}</span><div class="transaction-details"><div class="transaction-title">${escapeHtml(x.note || x.category)}</div><div class="transaction-meta">${escapeHtml(x.category)} · ${dateLabel(x.date)}</div></div><div class="transaction-actions"><button class="tiny-action edit-expense" data-edit-expense="${x.id}" aria-label="Edit expense details">Edit details</button><button class="tiny-action" data-delete-expense="${x.id}" aria-label="Delete expense">Delete</button><span class="transaction-amount">−${money(Number(x.amount), x.currency || state.currency)}</span></div></div>`).join('');
   const categoryList = document.querySelector('#categoryList'); categoryList.replaceChildren(...[...new Set([...categories, ...state.expenses.map(x => x.category).filter(Boolean)])].map(value => { const option = document.createElement('option'); option.value = value; return option; }));
@@ -192,6 +193,12 @@ document.querySelector('#currency').onchange = async e => { const code = e.targe
 document.querySelector('#settingsButton').onclick = () => document.querySelector('#settingsDialog').showModal(); document.querySelector('#lockButton').onclick = lockVault;
 document.querySelector('#transactions').addEventListener('click', async e => { const row = e.target.closest('[data-open-expense]'), edit = e.target.dataset.editExpense, del = e.target.dataset.deleteExpense; if (del && confirm('Delete this expense?')) { state.expenses = state.expenses.filter(x => x.id !== del); await save(); } else if (edit || (row && !e.target.closest('button'))) openExpense(state.expenses.find(x => x.id === (edit || row.dataset.openExpense))); });
 document.querySelector('#transactions').addEventListener('keydown', e => { const row = e.target.closest('[data-open-expense]'); if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openExpense(state.expenses.find(x => x.id === row.dataset.openExpense)); } });
+document.querySelector('#deleteAllExpensesButton').addEventListener('click', async () => {
+  const count = state.expenses.length;
+  if (!count || !confirm(`Delete all ${count} expenses? Your savings goals will be kept.`)) return;
+  state.expenses = []; showAllExpenses = false; await save();
+  showToast(`Deleted ${count} expense${count === 1 ? '' : 's'}. Your savings goals are still here.`);
+});
 document.querySelector('#goalsList').addEventListener('click', async e => { const edit = e.target.dataset.editGoal, del = e.target.dataset.deleteGoal; if (edit) openGoal(state.goals.find(x => x.id === edit)); if (del && confirm('Delete this goal?')) { state.goals = state.goals.filter(x => x.id !== del); await save(); } });
 document.querySelector('#exportData').onclick = () => { const encrypted = storage.getItem(VAULT_KEY); if (!encrypted) return; const blob = new Blob([encrypted], { type: 'application/json' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'pennywise-encrypted-backup.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
 document.querySelector('#resetData').onclick = async () => { if (confirm('Clear all expenses and savings goals saved on this device?')) { const currency = state.currency, currencies = state.currencies; state = { expenses: [], goals: [], currency, currencies }; await save(); } };
@@ -274,12 +281,13 @@ async function readStatementPdf(file) {
     const candidates = [];
     for (const block of blocks) {
       const text = block.lines.join(' '), cleanDate = text.replace(block.date.raw, ' '), matches = [...cleanDate.matchAll(/[-−+]?\s*(?:\d{1,3}(?:[ .,\u00a0]\d{3})+|\d+)(?:[.,]\d{2})/g)];
+      if (/\b(?:opening balance|closing balance|account balance|balance brought forward|statement summary|total spending|total spent|total out|total in)\b/i.test(text)) continue;
       if (!matches.length) continue;
       const rawAmount = matches[0][0], parsed = parseAmount(rawAmount); if (!parsed || parsed.value <= 0) continue;
       let note = cleanDate.replace(rawAmount, ' ').replace(/\b(?:PLN|TRY|USD|EUR|GBP|CHF|CAD|AUD|JPY|SEK|NOK|DKK|CZK|HUF|money out|money in|balance|completed|card payment)\b/gi, ' ').replace(/[€£$₺]/g, ' ').replace(/\s+/g, ' ').trim();
       if (note.length > 100) note = note.slice(0, 100);
       const likelyIncome = /\b(refund|salary|received|cashback|deposit|incoming|transfer in|interest)\b/i.test(note);
-      candidates.push({ id: crypto.randomUUID(), date: block.date.date, amount: parsed.value, note: note || 'Statement transaction', category: categoryFor(note), included: !likelyIncome, currency, source: 'PDF statement' });
+      candidates.push({ id: crypto.randomUUID(), date: block.date.date, amount: parsed.value, note: note || 'Statement transaction', category: categoryFor(note), included: !likelyIncome, needsReview: parsed.value >= 100000, currency, source: 'PDF statement' });
     }
     const unique = new Map(); for (const row of candidates) unique.set(`${row.date}|${row.amount}|${row.note.toLowerCase()}`, row);
     return { rows: [...unique.values()], currency, pageCount: documentPdf.numPages, text: fullText };
@@ -289,7 +297,7 @@ function renderImportRows() {
   const host = document.querySelector('#importRows');
   host.innerHTML = pendingImports.map((row, i) => `<div class="import-row"><input type="checkbox" data-import-check="${i}" ${row.included ? 'checked' : ''} aria-label="Include ${escapeHtml(row.note)}"><div class="import-row-main"><div class="import-row-title">${escapeHtml(row.note)}</div><div class="import-row-meta">${dateLabel(row.date)} · ${escapeHtml(row.date)}${row.duplicate ? ' · already in Pennywise' : ''}</div></div><div class="import-amount">${money(row.amount, document.querySelector('#importCurrency').value || row.currency)}</div><select data-import-category="${i}" aria-label="Category for ${escapeHtml(row.note)}">${categories.map(c => `<option ${c === row.category ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}</select></div>`).join('');
   document.querySelector('#importCount').textContent = `${pendingImports.length} transaction${pendingImports.length === 1 ? '' : 's'} found`;
-  document.querySelector('#applyImport').disabled = !pendingImports.some(x => x.included && !x.duplicate);
+  document.querySelector('#applyImport').disabled = !pendingImports.some(x => x.included && !x.duplicate && !x.needsReview);
 }
 document.querySelector('#importStatementButton').onclick = () => { pendingImports = []; document.querySelector('#statementFile').value = ''; document.querySelector('#statementStatus').textContent = 'Choose a PDF to read it on this device. The file is not uploaded or saved by Pennywise.'; document.querySelector('#statementTextDetails').hidden = true; document.querySelector('#statementTextPreview').value = ''; document.querySelector('#importPreview').hidden = true; document.querySelector('#applyImport').disabled = true; document.querySelector('#statementDialog').showModal(); };
 async function readSelectedStatementFile(file) {
@@ -311,15 +319,15 @@ async function readSelectedStatementFile(file) {
       return;
     }
     for (const row of pendingImports) row.duplicate = state.expenses.some(x => x.date === row.date && Number(x.amount) === row.amount && (x.currency || state.currency) === result.currency && String(x.note || '').toLowerCase() === row.note.toLowerCase());
-    const currency = result.currency, selected = pendingImports.filter(x => x.included && !x.duplicate), duplicates = pendingImports.filter(x => x.duplicate).length, likelyIncoming = pendingImports.filter(x => !x.included && !x.duplicate).length;
+    const currency = result.currency, selected = pendingImports.filter(x => x.included && !x.duplicate && !x.needsReview), duplicates = pendingImports.filter(x => x.duplicate).length, likelyIncoming = pendingImports.filter(x => !x.included && !x.duplicate).length, held = pendingImports.filter(x => x.included && !x.duplicate && x.needsReview).length;
     if (selected.length) {
       for (const row of selected) state.expenses.push({ id: crypto.randomUUID(), amount: row.amount, category: row.category, date: row.date, note: row.note, currency, created: Date.now(), imported: true });
       if (!state.currencies.includes(currency)) state.currencies.push(currency); state.currency = currency;
       const newest = [...selected].sort((a, b) => b.date.localeCompare(a.date))[0]; viewed = new Date(`${newest.date}T12:00:00`); viewed = new Date(viewed.getFullYear(), viewed.getMonth(), 1); showAllExpenses = true;
     }
     const count = selected.length; pendingImports = []; document.querySelector('#statementDialog').close();
-    if (count) { await save(); showToast(`Imported ${count} expense${count === 1 ? '' : 's'} from ${file.name}. Skipped ${duplicates} duplicate${duplicates === 1 ? '' : 's'} and ${likelyIncoming} likely incoming transaction${likelyIncoming === 1 ? '' : 's'}.`); }
-    else showToast(`No new expenses from ${file.name}. Pennywise found ${duplicates} duplicate${duplicates === 1 ? '' : 's'} and ${likelyIncoming} likely incoming transaction${likelyIncoming === 1 ? '' : 's'}.`);
+    if (count) { await save(); showToast(`Imported ${count} expense${count === 1 ? '' : 's'} from ${file.name}. Skipped ${duplicates} duplicate${duplicates === 1 ? '' : 's'}, ${likelyIncoming} likely incoming, and held ${held} unusually large amount${held === 1 ? '' : 's'} for manual checking.`); }
+    else showToast(`No new expenses from ${file.name}. Skipped ${duplicates} duplicates and ${likelyIncoming} likely incoming; held ${held} unusually large amount${held === 1 ? '' : 's'} for manual checking.`);
   } catch (error) { console.error(error); status.textContent = `Selected file: ${file.name} (${size}), but could not read this PDF. It was not uploaded. Try downloading the statement to Files and selecting it again.`; }
   finally { pdfReadInProgress = false; }
 }
@@ -331,7 +339,7 @@ document.querySelector('#importRows').addEventListener('change', e => {
   const check = e.target.dataset.importCheck, cat = e.target.dataset.importCategory;
   if (check !== undefined) pendingImports[Number(check)].included = e.target.checked;
   if (cat !== undefined) pendingImports[Number(cat)].category = e.target.value;
-  document.querySelector('#applyImport').disabled = !pendingImports.some(x => x.included && !x.duplicate);
+  document.querySelector('#applyImport').disabled = !pendingImports.some(x => x.included && !x.duplicate && !x.needsReview);
 });
 document.querySelector('#importCurrency').addEventListener('change', e => { const code = e.target.value.trim().toUpperCase(); if (!isCurrencyCode(code)) { alert('Enter a valid three-letter currency code.'); e.target.value = pendingImports[0]?.currency || state.currency; return; } e.target.value = code; renderImportRows(); });
 
