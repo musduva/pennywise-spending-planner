@@ -121,7 +121,8 @@ function setVaultMode(mode, message = '') {
 }
 async function initVault() {
   const vault = storage.getItem(VAULT_KEY), legacy = storage.getItem(LEGACY_KEY);
-  if (vault) setVaultMode('unlock');
+  if (testRun) setVaultMode('create', 'This temporary test vault stays in this browser tab.');
+  else if (vault) setVaultMode('unlock');
   else setVaultMode('create', legacy ? 'Create a passphrase to encrypt this device’s existing Pennywise data.' : undefined);
   document.querySelector('#vaultScreen').hidden = false;
   document.body.classList.add('locked');
