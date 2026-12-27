@@ -134,6 +134,7 @@
       <div class="modal-heading"><div><p class="eyebrow">ON-DEVICE IMPORT</p><h2>Review a statement</h2></div><button class="close-button" value="cancel" formnovalidate aria-label="Close">×</button></div>
       <p class="modal-copy">Choose a text-based PDF statement. Pennywise reads it on this device. The PDF is not uploaded or saved; only transactions you approve are saved in the encrypted vault. Scanned PDFs need OCR, which is not included.</p>
       <label class="field-label" for="statementFile">Choose a PDF statement</label><input id="statementFile" type="file" accept="application/pdf,.pdf" aria-describedby="statementStatus">
+      <button class="secondary-button full-width" id="readStatementButton" type="button">Read selected PDF</button>
       <div id="statementStatus" class="import-status" role="status">Choose a statement to preview transactions.</div>
       <div id="importPreview" hidden>
         <div class="import-summary"><strong id="importCount">0 transactions found</strong><label for="importCurrency">Statement currency</label><input id="importCurrency" class="currency-input import-currency" type="search" list="currencyList" autocomplete="off" spellcheck="false"></div>
@@ -143,6 +144,6 @@
       <div class="modal-actions"><button class="secondary-button" value="cancel" formnovalidate>Cancel</button><button class="primary-button" id="applyImport" type="button" disabled>Import selected</button></div>
     </form>
   </dialog>
-  <script type="module" src="app.js?v=12"></script>
+  <script type="module" src="app.js?v=13"></script>
 </body>
 </html>

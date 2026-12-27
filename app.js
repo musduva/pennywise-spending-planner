@@ -272,20 +272,24 @@ function renderImportRows() {
   document.querySelector('#applyImport').disabled = !pendingImports.some(x => x.included && !x.duplicate);
 }
 document.querySelector('#importStatementButton').onclick = () => { pendingImports = []; document.querySelector('#statementFile').value = ''; document.querySelector('#statementStatus').textContent = 'Choose a PDF to read it on this device. The file is not uploaded or saved by Pennywise.'; document.querySelector('#importPreview').hidden = true; document.querySelector('#applyImport').disabled = true; document.querySelector('#statementDialog').showModal(); };
-document.querySelector('#statementFile').addEventListener('change', async e => {
-  const file = e.target.files?.[0]; if (!file) return;
-  const status = document.querySelector('#statementStatus'), size = file.size < 1024 * 1024 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
+async function readSelectedStatementFile(file) {
+  const status = document.querySelector('#statementStatus');
+  if (!file) { status.textContent = 'No file is attached. Choose a PDF, then tap Read selected PDF.'; document.querySelector('#importPreview').hidden = true; document.querySelector('#applyImport').disabled = true; return; }
+  const size = file.size < 1024 * 1024 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
   document.querySelector('#importPreview').hidden = true; document.querySelector('#applyImport').disabled = true; pendingImports = [];
-  if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') { status.textContent = `Selected “${file.name}” (${size}), but it is not a PDF. Choose a PDF statement.`; return; }
-  if (file.size > 30 * 1024 * 1024) { status.textContent = `Selected “${file.name}” (${size}). This file is over the 30 MB on-device limit.`; return; }
-  status.textContent = `Selected “${file.name}” (${size}). Reading locally…`;
+  if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') { status.textContent = `Selected file: ${file.name} (${size}). This is not a PDF.`; return; }
+  if (!file.size) { status.textContent = `Selected file: ${file.name}, but iPhone attached an empty file. Download it to Files first, then choose it again.`; return; }
+  if (file.size > 30 * 1024 * 1024) { status.textContent = `Selected file: ${file.name} (${size}). This file is over the 30 MB on-device limit.`; return; }
+  status.textContent = `Selected file: ${file.name} (${size}). Reading locally...`;
   try {
     const result = await readStatementPdf(file); pendingImports = result.rows;
-    if (!pendingImports.length) { status.textContent = `Selected “${file.name}” (${size}) and opened ${result.pageCount} page${result.pageCount === 1 ? '' : 's'}, but found no selectable transaction text. Scanned/image PDFs need OCR, which is not included.`; return; }
+    if (!pendingImports.length) { status.textContent = `Opened ${file.name} (${result.pageCount} page${result.pageCount === 1 ? '' : 's'}), but found no selectable transaction text. Scanned/image PDFs need OCR, which is not included.`; return; }
     for (const row of pendingImports) row.duplicate = state.expenses.some(x => x.date === row.date && Number(x.amount) === row.amount && (x.currency || state.currency) === result.currency && String(x.note || '').toLowerCase() === row.note.toLowerCase());
-    document.querySelector('#importCurrency').value = result.currency; status.textContent = `Selected “${file.name}” (${size}). Read ${result.pageCount} page${result.pageCount === 1 ? '' : 's'} on this device and found ${pendingImports.length} transactions. Review below; the PDF is not uploaded or saved.`; document.querySelector('#importPreview').hidden = false; renderImportRows();
-  } catch (error) { console.error(error); status.textContent = `Selected “${file.name}” (${size}), but the PDF could not be read. It was not uploaded. Try exporting a text-based PDF statement from your bank.`; }
-});
+    document.querySelector('#importCurrency').value = result.currency; status.textContent = `Read ${file.name} (${size}), ${result.pageCount} page${result.pageCount === 1 ? '' : 's'}, and found ${pendingImports.length} transactions on this device. Review below; the PDF is not uploaded or saved.`; document.querySelector('#importPreview').hidden = false; renderImportRows();
+  } catch (error) { console.error(error); status.textContent = `Selected file: ${file.name} (${size}), but could not read this PDF. It was not uploaded. Try downloading the statement to Files and selecting it again.`; }
+}
+document.querySelector('#statementFile').addEventListener('change', e => { readSelectedStatementFile(e.target.files?.[0]); });
+document.querySelector('#readStatementButton').addEventListener('click', () => { readSelectedStatementFile(document.querySelector('#statementFile').files?.[0]); });
 document.querySelector('#importRows').addEventListener('change', e => {
   const check = e.target.dataset.importCheck, cat = e.target.dataset.importCategory;
   if (check !== undefined) pendingImports[Number(check)].included = e.target.checked;
