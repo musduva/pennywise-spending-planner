@@ -6,6 +6,7 @@ const testRun = new URLSearchParams(location.search).has('test-run');
 const storage = testRun ? sessionStorage : localStorage;
 const VAULT_KEY = testRun ? 'pennywise-test-run-vault' : 'pennywise-v2-vault';
 const LEGACY_KEY = testRun ? 'pennywise-test-run-legacy' : 'pennywise-v1';
+if (testRun) { storage.removeItem(VAULT_KEY); storage.removeItem(LEGACY_KEY); }
 const PBKDF2_ITERATIONS = 310000;
 const defaultCurrencies = ['USD', 'EUR', 'PLN', 'TRY'];
 const categories = ['Food & dining', 'Housing', 'Transport', 'Shopping', 'Bills', 'Health', 'Fun', 'Travel', 'Other'];
