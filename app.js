@@ -2,9 +2,10 @@ import * as pdfjsLib from './vendor/pdf.min.mjs';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const storage = new URLSearchParams(location.search).has('test-run') ? sessionStorage : localStorage;
-const VAULT_KEY = 'pennywise-v2-vault';
-const LEGACY_KEY = 'pennywise-v1';
+const testRun = new URLSearchParams(location.search).has('test-run');
+const storage = testRun ? sessionStorage : localStorage;
+const VAULT_KEY = testRun ? 'pennywise-test-run-vault' : 'pennywise-v2-vault';
+const LEGACY_KEY = testRun ? 'pennywise-test-run-legacy' : 'pennywise-v1';
 const PBKDF2_ITERATIONS = 310000;
 const defaultCurrencies = ['USD', 'EUR', 'PLN', 'TRY'];
 const categories = ['Food & dining', 'Housing', 'Transport', 'Shopping', 'Bills', 'Health', 'Fun', 'Travel', 'Other'];
