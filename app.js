@@ -139,7 +139,7 @@ function openMoveCategoryDialog() {
   if(!moveTransactionIds.length)return;
   document.querySelector('#moveTargetCategory').innerHTML=categories.map(c=>`<option value="${escapeHtml(c)}" ${c===activeBreakdownCategory?'disabled':''}>${escapeHtml(c)}</option>`).join('');
   const selected=state.expenses.filter(x=>moveTransactionIds.includes(x.id)), keys=[...new Set(selected.map(x=>vendorKey(x.note)).filter(Boolean))], matches=keys.length?state.expenses.filter(x=>keys.some(key=>sameVendor(x.note,key))):[];
-  const radio=document.querySelector('#moveVendorScope'); radio.disabled=!matches.length;
+  const radio=document.querySelector('#moveVendorScope'); radio.disabled=!matches.length; radio.checked=false; document.querySelector('#moveScopeVendor').checked=true;
   document.querySelector('#moveVendorScopeText').textContent=matches.length?`All matching vendor transactions (${matches.length})`:'All vendor transactions (no vendor name available)';
   document.querySelector('#moveScopeHint').textContent=selected.length===1&&keys[0]?`Vendor: ${selected[0].note||'Unknown'} · ${matches.length} matching transaction${matches.length===1?'':'s'} across all dates.`:`${selected.length} selected · ${matches.length} matching transaction${matches.length===1?'':'s'} for their vendor${keys.length===1?'':'s'} across all dates.`;
   document.querySelector('#moveCategoryDialog').showModal();
