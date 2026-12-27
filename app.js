@@ -1,14 +1,16 @@
 const STORE_KEY = 'pennywise-v1';
-const symbols = {USD:'$',EUR:'€',GBP:'£',CAD:'CA$',AUD:'A$',INR:'₹'};
+const defaultCurrencies = ['USD','EUR','PLN','TRY'];
 const icons = {'Food & dining':'◒',Housing:'⌂',Transport:'↗',Shopping:'◇',Bills:'▤',Health:'✚',Fun:'✧',Travel:'⌁',Other:'•'};
 const state = loadState();
 let viewed = new Date();
 viewed = new Date(viewed.getFullYear(), viewed.getMonth(), 1);
 
-function loadState(){try{return JSON.parse(localStorage.getItem(STORE_KEY))||{expenses:[],goals:[],currency:'USD'}}catch{return{expenses:[],goals:[],currency:'USD'}}}
+function loadState(){try{const saved=JSON.parse(localStorage.getItem(STORE_KEY))||{};const currencies=[...new Set([...defaultCurrencies,...(saved.currencies||[]),...(saved.currency?[saved.currency]:[])])];return{expenses:saved.expenses||[],goals:saved.goals||[],currency:saved.currency||'USD',currencies}}catch{return{expenses:[],goals:[],currency:'USD',currencies:[...defaultCurrencies]}}}
 function save(){localStorage.setItem(STORE_KEY,JSON.stringify(state));render()}
 function money(n){return new Intl.NumberFormat(undefined,{style:'currency',currency:state.currency,maximumFractionDigits:0}).format(n||0)}
 function precise(n){return new Intl.NumberFormat(undefined,{style:'currency',currency:state.currency,minimumFractionDigits:2,maximumFractionDigits:2}).format(n||0)}
+function currencyName(code){try{return new Intl.DisplayNames(undefined,{type:'currency'}).of(code)||code}catch{return code}}
+function currencySymbol(){try{return new Intl.NumberFormat(undefined,{style:'currency',currency:state.currency,currencyDisplay:'symbol'}).formatToParts(0).find(x=>x.type==='currency')?.value||state.currency}catch{return state.currency}}
 function monthKey(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`}
 function monthName(d){return d.toLocaleDateString(undefined,{month:'long',year:'numeric'})}
 function inMonth(item,d){return item.date.slice(0,7)===monthKey(d)}
@@ -18,6 +20,8 @@ function escapeHtml(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','
 function dateLabel(s){return new Date(`${s}T12:00:00`).toLocaleDateString(undefined,{month:'short',day:'numeric'})}
 function render(){
   document.querySelector('#currency').value=state.currency;
+  document.querySelector('#currencySymbol').textContent=currencySymbol();
+  document.querySelector('#currencyList').innerHTML=state.currencies.map(code=>`<option value="${escapeHtml(code)}" label="${escapeHtml(currencyName(code))}"></option>`).join('');
   const current=getMonthExpenses(viewed), prevDate=new Date(viewed.getFullYear(),viewed.getMonth()-1,1), prev=getMonthExpenses(prevDate);
   const now=new Date(), isCurrent=monthKey(viewed)===monthKey(now), currentSum=total(current), prevSum=total(prev);
   document.querySelector('#monthTitle').textContent=monthName(viewed);
@@ -57,7 +61,7 @@ document.querySelector('#expenseForm').addEventListener('submit',e=>{e.preventDe
 document.querySelector('#goalForm').addEventListener('submit',e=>{e.preventDefault();const id=document.querySelector('#goalId').value||crypto.randomUUID();const item={id,name:document.querySelector('#goalName').value.trim(),type:document.querySelector('#goalType').value,target:Number(document.querySelector('#goalTarget').value),saved:Number(document.querySelector('#goalSaved').value||0),date:document.querySelector('#goalDate').value};const i=state.goals.findIndex(x=>x.id===id);if(i<0)state.goals.push(item);else state.goals[i]=item;document.querySelector('#goalDialog').close();save()});
 document.querySelector('#addExpenseTop').onclick=()=>openExpense();document.querySelector('#addFirstExpense').onclick=()=>openExpense();document.querySelector('#addGoalButton').onclick=()=>openGoal();document.querySelector('#createGoalEmpty').onclick=()=>openGoal();document.querySelector('#tipAction').onclick=()=>openGoal();
 document.querySelector('#previousMonth').onclick=()=>{viewed=new Date(viewed.getFullYear(),viewed.getMonth()-1,1);render()};document.querySelector('#nextMonth').onclick=()=>{viewed=new Date(viewed.getFullYear(),viewed.getMonth()+1,1);render()};document.querySelector('#thisMonthButton').onclick=()=>{const n=new Date();viewed=new Date(n.getFullYear(),n.getMonth(),1);render()};
-document.querySelector('#currency').onchange=e=>{state.currency=e.target.value;save()};document.querySelector('#settingsButton').onclick=()=>document.querySelector('#settingsDialog').showModal();
+document.querySelector('#currency').onchange=e=>{const code=e.target.value.trim().toUpperCase(),supported=typeof Intl.supportedValuesOf==='function'?Intl.supportedValuesOf('currency'):null;if(!/^[A-Z]{3}$/.test(code)||(supported&&!supported.includes(code))){alert('Enter a valid three-letter currency code, such as PLN, TRY, JPY, or CHF.');e.target.value=state.currency;return}state.currency=code;if(!state.currencies.includes(code))state.currencies.push(code);save()};document.querySelector('#settingsButton').onclick=()=>document.querySelector('#settingsDialog').showModal();
 document.querySelector('#transactions').addEventListener('click',e=>{const edit=e.target.dataset.editExpense,del=e.target.dataset.deleteExpense;if(edit)openExpense(state.expenses.find(x=>x.id===edit));if(del&&confirm('Delete this expense?')){state.expenses=state.expenses.filter(x=>x.id!==del);save()}});
 document.querySelector('#goalsList').addEventListener('click',e=>{const edit=e.target.dataset.editGoal,del=e.target.dataset.deleteGoal;if(edit)openGoal(state.goals.find(x=>x.id===edit));if(del&&confirm('Delete this goal?')){state.goals=state.goals.filter(x=>x.id!==del);save()}});
 document.querySelector('#exportData').onclick=()=>{const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='pennywise-backup.json';a.click();URL.revokeObjectURL(a.href)};

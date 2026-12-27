@@ -15,7 +15,8 @@
       <a class="brand" href="#home" aria-label="Pennywise home"><span class="brand-mark">p</span><span>Pennywise</span></a>
       <div class="top-actions">
         <label class="currency-label" for="currency">Currency</label>
-        <select id="currency" aria-label="Currency"><option value="USD">USD $</option><option value="EUR">EUR €</option><option value="GBP">GBP £</option><option value="CAD">CAD $</option><option value="AUD">AUD $</option><option value="INR">INR ₹</option></select>
+        <input id="currency" class="currency-input" type="search" list="currencyList" aria-label="Search or type currency code" title="Choose USD, EUR, PLN, or TRY, or type another three-letter currency code." autocomplete="off" spellcheck="false" value="USD">
+        <datalist id="currencyList"></datalist>
         <button class="icon-button" id="settingsButton" aria-label="Data and settings">•••</button>
       </div>
     </header>

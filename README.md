@@ -26,4 +26,5 @@ The current web version is a practical prototype and can be shared by URL. To su
 - Insights compare recorded totals and categories. They are descriptive estimates, not financial advice.
 - Investment goals estimate contributions toward a target and assume no investment return.
 - Currency formatting is selectable; the app does not convert between currencies.
+- The currency picker starts with USD, EUR, PLN, and TRY. Type another supported three-letter currency code to add it to this device's choices.
 - Local browser storage is suitable for trying the prototype, not as the only copy of important financial records.
