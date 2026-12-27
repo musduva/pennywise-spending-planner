@@ -199,13 +199,31 @@ document.querySelector('#loadDemo').onclick = async () => { if (state.expenses.l
 
 function normalizeMonthToken(token) { return token.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\.$/, '').slice(0, 3); }
 const monthNumbers = { jan:0, sty:0, oca:0, feb:1, lut:1, sub:1, mar:2, apr:3, kwi:3, nis:3, may:4, maj:4, jun:5, cze:5, haz:5, jul:6, lip:6, tem:6, aug:7, sie:7, agu:7, sep:8, wrz:8, eyl:8, oct:9, paz:9, eki:9, nov:10, lis:10, kas:10, dec:11, gru:11, ara:11 };
-function extractDate(text) {
+function makeStatementDate(year, month, day, raw) {
+  const y = Number(year), m = Number(month), d = Number(day);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== m - 1 || check.getUTCDate() !== d) return null;
+  return { date: `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`, raw };
+}
+function extractDate(text, fallbackYear = new Date().getFullYear()) {
   let m = text.match(/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/);
-  if (m) return { date: `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`, raw: m[0] };
-  m = text.match(/\b(\d{1,2})[/.](\d{1,2})[/.](20\d{2})\b/);
-  if (m) return { date: `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`, raw: m[0] };
-  m = text.match(/\b(\d{1,2})\s+([\p{L}.]+)\s+(20\d{2})\b/u);
-  if (m) { const month = monthNumbers[normalizeMonthToken(m[2])]; if (month !== undefined) return { date: `${m[3]}-${String(month + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`, raw: m[0] }; }
+  if (m) return makeStatementDate(m[1], m[2], m[3], m[0]);
+  m = text.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/);
+  if (m) {
+    const a = Number(m[1]), b = Number(m[2]), year = Number(m[3]) < 100 ? 2000 + Number(m[3]) : Number(m[3]);
+    const day = a > 12 && b <= 12 ? a : b > 12 && a <= 12 ? b : a;
+    const month = a > 12 && b <= 12 ? b : b > 12 && a <= 12 ? a : b;
+    return makeStatementDate(year, month, day, m[0]);
+  }
+  m = text.match(/\b(\d{1,2})\s+([\p{L}.]+)[,\s]+(20\d{2})\b/u);
+  if (m) { const month = monthNumbers[normalizeMonthToken(m[2])]; if (month !== undefined) return makeStatementDate(m[3], month + 1, m[1], m[0]); }
+  m = text.match(/\b([\p{L}.]+)\s+(\d{1,2})(?:st|nd|rd|th)?[,]?\s+(20\d{2})\b/u);
+  if (m) { const month = monthNumbers[normalizeMonthToken(m[1])]; if (month !== undefined) return makeStatementDate(m[3], month + 1, m[2], m[0]); }
+  m = text.match(/\b(\d{1,2})\s+([\p{L}.]+)\b/u);
+  if (m) { const month = monthNumbers[normalizeMonthToken(m[2])]; if (month !== undefined) return makeStatementDate(fallbackYear, month + 1, m[1], m[0]); }
+  m = text.match(/\b([\p{L}.]+)\s+(\d{1,2})(?:st|nd|rd|th)?\b/u);
+  if (m) { const month = monthNumbers[normalizeMonthToken(m[1])]; if (month !== undefined) return makeStatementDate(fallbackYear, month + 1, m[2], m[0]); }
   return null;
 }
 function parseAmount(raw) {
@@ -251,11 +269,11 @@ async function readStatementPdf(file) {
   try {
     documentPdf = await task.promise; const lines = [];
     for (let pageNum = 1; pageNum <= documentPdf.numPages; pageNum++) { const page = await documentPdf.getPage(pageNum), content = await page.getTextContent(); lines.push(...groupPdfLines(content.items)); page.cleanup(); }
-    const fullText = lines.map(x => x.text).join('\n'), currency = guessCurrency(fullText), blocks = [];
-    for (const line of lines) { const date = extractDate(line.text); if (date) blocks.push({ date, y: line.y, lines: [line.text] }); else if (blocks.length && blocks[blocks.length - 1].y - line.y < 28) blocks[blocks.length - 1].lines.push(line.text); }
+    const fullText = lines.map(x => x.text).join('\n'), currency = guessCurrency(fullText), fallbackYear = Number(file.name.match(/20\d{2}/)?.[0] || fullText.match(/\b20\d{2}\b/)?.[0] || new Date().getFullYear()), blocks = [];
+    for (const line of lines) { const date = extractDate(line.text, fallbackYear); if (date) blocks.push({ date, y: line.y, lines: [line.text] }); else if (blocks.length && blocks[blocks.length - 1].y - line.y < 28) blocks[blocks.length - 1].lines.push(line.text); }
     const candidates = [];
     for (const block of blocks) {
-      const text = block.lines.join(' '), cleanDate = text.replace(block.date.raw, ' '), matches = [...cleanDate.matchAll(/[-−+]?\s*(?:\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:[.,]\d{2})/g)];
+      const text = block.lines.join(' '), cleanDate = text.replace(block.date.raw, ' '), matches = [...cleanDate.matchAll(/[-−+]?\s*(?:\d{1,3}(?:[ .,\u00a0]\d{3})+|\d+)(?:[.,]\d{2})/g)];
       if (!matches.length) continue;
       const rawAmount = matches[0][0], parsed = parseAmount(rawAmount); if (!parsed || parsed.value <= 0) continue;
       let note = cleanDate.replace(rawAmount, ' ').replace(/\b(?:PLN|TRY|USD|EUR|GBP|CHF|CAD|AUD|JPY|SEK|NOK|DKK|CZK|HUF|money out|money in|balance|completed|card payment)\b/gi, ' ').replace(/[€£$₺]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -264,7 +282,7 @@ async function readStatementPdf(file) {
       candidates.push({ id: crypto.randomUUID(), date: block.date.date, amount: parsed.value, note: note || 'Statement transaction', category: categoryFor(note), included: !likelyIncome, currency, source: 'PDF statement' });
     }
     const unique = new Map(); for (const row of candidates) unique.set(`${row.date}|${row.amount}|${row.note.toLowerCase()}`, row);
-    return { rows: [...unique.values()], currency, pageCount: documentPdf.numPages };
+    return { rows: [...unique.values()], currency, pageCount: documentPdf.numPages, text: fullText };
   } finally { try { await documentPdf?.destroy(); } catch {} try { await task.destroy(); } catch {} try { bytes.fill(0); } catch {} }
 }
 function renderImportRows() {
@@ -273,20 +291,25 @@ function renderImportRows() {
   document.querySelector('#importCount').textContent = `${pendingImports.length} transaction${pendingImports.length === 1 ? '' : 's'} found`;
   document.querySelector('#applyImport').disabled = !pendingImports.some(x => x.included && !x.duplicate);
 }
-document.querySelector('#importStatementButton').onclick = () => { pendingImports = []; document.querySelector('#statementFile').value = ''; document.querySelector('#statementStatus').textContent = 'Choose a PDF to read it on this device. The file is not uploaded or saved by Pennywise.'; document.querySelector('#importPreview').hidden = true; document.querySelector('#applyImport').disabled = true; document.querySelector('#statementDialog').showModal(); };
+document.querySelector('#importStatementButton').onclick = () => { pendingImports = []; document.querySelector('#statementFile').value = ''; document.querySelector('#statementStatus').textContent = 'Choose a PDF to read it on this device. The file is not uploaded or saved by Pennywise.'; document.querySelector('#statementTextDetails').hidden = true; document.querySelector('#statementTextPreview').value = ''; document.querySelector('#importPreview').hidden = true; document.querySelector('#applyImport').disabled = true; document.querySelector('#statementDialog').showModal(); };
 async function readSelectedStatementFile(file) {
   const status = document.querySelector('#statementStatus');
   if (pdfReadInProgress) return;
   if (!file) { status.textContent = 'No file is attached. Choose a PDF, then tap Read selected PDF.'; document.querySelector('#importPreview').hidden = true; return; }
   const size = file.size < 1024 * 1024 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
-  document.querySelector('#importPreview').hidden = true; document.querySelector('#applyImport').disabled = true; pendingImports = [];
+  document.querySelector('#importPreview').hidden = true; document.querySelector('#statementTextDetails').hidden = true; document.querySelector('#statementTextPreview').value = ''; document.querySelector('#applyImport').disabled = true; pendingImports = [];
   if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') { status.textContent = `Selected file: ${file.name} (${size}). This is not a PDF.`; return; }
   if (!file.size) { status.textContent = `Selected file: ${file.name}, but iPhone attached an empty file. Download it to Files first, then choose it again.`; return; }
   if (file.size > 30 * 1024 * 1024) { status.textContent = `Selected file: ${file.name} (${size}). This file is over the 30 MB on-device limit.`; return; }
   pdfReadInProgress = true; status.textContent = `Selected file: ${file.name} (${size}). Reading locally...`;
   try {
     const result = await readStatementPdf(file); pendingImports = result.rows;
-    if (!pendingImports.length) { status.textContent = `Opened ${file.name} (${result.pageCount} page${result.pageCount === 1 ? '' : 's'}), but found no selectable transaction text. Scanned/image PDFs need OCR, which is not included.`; return; }
+    if (!pendingImports.length) {
+      const hasText = Boolean(result.text?.trim()), details = document.querySelector('#statementTextDetails'), preview = document.querySelector('#statementTextPreview');
+      details.hidden = !hasText; preview.value = hasText ? result.text.slice(0, 8000) : '';
+      status.textContent = hasText ? `Opened ${file.name} (${result.pageCount} pages) and extracted text, but could not match transaction rows. Expand the local text preview below.` : `Opened ${file.name} (${result.pageCount} pages), but no selectable text was found. This may be a scanned PDF; OCR is not included.`;
+      return;
+    }
     for (const row of pendingImports) row.duplicate = state.expenses.some(x => x.date === row.date && Number(x.amount) === row.amount && (x.currency || state.currency) === result.currency && String(x.note || '').toLowerCase() === row.note.toLowerCase());
     const currency = result.currency, selected = pendingImports.filter(x => x.included && !x.duplicate), duplicates = pendingImports.filter(x => x.duplicate).length, likelyIncoming = pendingImports.filter(x => !x.included && !x.duplicate).length;
     if (selected.length) {
@@ -301,6 +324,7 @@ async function readSelectedStatementFile(file) {
   finally { pdfReadInProgress = false; }
 }
 function showToast(message) { const toast = document.querySelector('#toast'); toast.textContent = message; toast.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, 7000); }
+document.querySelector('#statementDialog').addEventListener('close', () => { document.querySelector('#statementFile').value = ''; document.querySelector('#statementTextPreview').value = ''; document.querySelector('#statementTextDetails').hidden = true; });
 document.querySelector('#statementFile').addEventListener('change', e => { readSelectedStatementFile(e.target.files?.[0]); });
 document.querySelector('#readStatementButton').addEventListener('click', () => { readSelectedStatementFile(document.querySelector('#statementFile').files?.[0]); });
 document.querySelector('#importRows').addEventListener('change', e => {

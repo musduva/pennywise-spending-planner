@@ -7,7 +7,7 @@
   <meta name="description" content="A simple private spending and savings planner.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=5">
   <title>Pennywise — spending & goals</title>
 </head>
 <body class="locked">
@@ -136,6 +136,7 @@
       <label class="field-label" for="statementFile">Choose a PDF statement</label><input id="statementFile" type="file" accept="application/pdf,.pdf" aria-describedby="statementStatus">
       <button class="secondary-button full-width" id="readStatementButton" type="button">Read selected PDF</button>
       <div id="statementStatus" class="import-status" role="status">Choose a statement to preview transactions.</div>
+      <details id="statementTextDetails" class="statement-text-details" hidden><summary>Show text found in this PDF</summary><p class="form-hint">This preview stays in this browser and is not uploaded.</p><textarea id="statementTextPreview" rows="9" readonly aria-label="Text extracted from statement PDF"></textarea></details>
       <div id="importPreview" hidden>
         <div class="import-summary"><strong id="importCount">0 transactions found</strong><label for="importCurrency">Statement currency</label><input id="importCurrency" class="currency-input import-currency" type="search" list="currencyList" autocomplete="off" spellcheck="false"></div>
         <p class="form-hint">Detected expenses are imported automatically after reading. Scanned PDFs need OCR, which is not included.</p>
@@ -145,6 +146,6 @@
     </form>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="app.js?v=14"></script>
+  <script type="module" src="app.js?v=15"></script>
 </body>
 </html>
