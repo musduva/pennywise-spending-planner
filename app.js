@@ -245,6 +245,7 @@ function parseAmount(raw) {
 function categoryFor(note, previousCategory = '') {
   const text = String(note || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   if (/\b(kfc|nowaczyk|yogoland)\b/.test(text)) return 'Restaurant';
+  if (/\bkiosk\b/.test(text)) return 'Other';
   if (/\beko\b.*\bzak.{0,6}t?ek\b/.test(text) || /\b(lidl|biedronka|zabka|tesco|aldi|kaufland|carrefour|walmart|grocery|groceries|supermarket|greengrocer|warzywniak|sklep spozywczy|zakupy spozywcze)\b/.test(text)) return 'Groceries';
   if (/\b(banieczka|parking|parkowanie|uber|bolt|taxi|cab|train|rail|metro|bus|tram|pkp|fuel|petrol|gas station|paliwo|bilet|transport|rideshare)\b/.test(text)) return 'Transport';
   if (/\b(restaurant|restauracja|restauracje|cafe|coffee|kawiarnia|bistro|pizzeria|kebab|mcdonald|burger king|lunch|dinner|takeaway|take out|wolt|glovo|food delivery|bar mleczny)\b/.test(text)) return 'Restaurant';
@@ -253,7 +254,6 @@ function categoryFor(note, previousCategory = '') {
   if (/\b(electric|electricity|utility|utilities|internet|mobile|phone|energy|water|bill|czynsz|prad|gaz|woda|rachunek|rachunki|telekom|orange|play|t mobile)\b/.test(text)) return 'Utilities';
   if (/\b(cinema|movie|netflix|spotify|game|theatre|theater|concert|kino|rozrywka|koncert|muzeum|museum|bilet do kina)\b/.test(text)) return 'Entertainment';
   if (/\b(shop|store|amazon|allegro|clothing|fashion|shopping|odziez|ubrania|zakupy|drogeria|dm drogerie|rossmann|media markt|electronics|ikea)\b/.test(text)) return 'Shopping';
-  if (/\bkiosk\b/.test(text)) return 'Other';
   if (/\b(service|services|usluga|serwis|repair|naprawa|salon|fryzjer|hairdresser|subscription|abonament|insurance|ubezpieczenie|bank fee|oplaty bankowe|rent|mortgage|housing|landlord|work|education|school|childcare|pets|tax|podatek|gift|donation)\b/.test(text)) return 'Services';
   const old = String(previousCategory || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   if (/grocery/.test(old)) return 'Groceries';
