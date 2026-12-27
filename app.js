@@ -14,6 +14,8 @@ const icons = {'Food & dining':'◒', Housing:'⌂', Transport:'↗', Shopping:'
 let state = emptyState();
 let cryptoKey = null;
 let pendingImports = [];
+let showAllExpenses = false;
+let unlockTimer = null;
 let viewed = new Date();
 viewed = new Date(viewed.getFullYear(), viewed.getMonth(), 1);
 
@@ -100,9 +102,14 @@ function renderInsights(current, prev, ranked, isCurrent) {
 }
 function renderExpenses(items) {
   const list = document.querySelector('#transactions'), empty = document.querySelector('#emptyTransactions');
-  const sorted = [...items].sort((a, b) => b.date.localeCompare(a.date) || (b.created || 0) - (a.created || 0));
+  const allForCurrency = state.expenses.filter(x => (x.currency || state.currency) === state.currency);
+  const source = showAllExpenses ? allForCurrency : items;
+  const sorted = [...source].sort((a, b) => b.date.localeCompare(a.date) || (b.created || 0) - (a.created || 0));
+  const viewAllButton = document.querySelector('#viewAllButton');
+  viewAllButton.hidden = allForCurrency.length <= 6;
+  viewAllButton.textContent = showAllExpenses ? 'Show recent' : 'View all';
   empty.style.display = sorted.length ? 'none' : 'block';
-  list.innerHTML = sorted.slice(0, 6).map(x => `<div class="transaction-row"><span class="transaction-icon">${icons[x.category] || '•'}</span><div><div class="transaction-title">${escapeHtml(x.note || x.category)}</div><div class="transaction-meta">${escapeHtml(x.category)} · ${dateLabel(x.date)}</div></div><div class="transaction-actions"><button class="tiny-action" data-edit-expense="${x.id}">Edit</button><button class="tiny-action" data-delete-expense="${x.id}">Delete</button><span class="transaction-amount">−${money(Number(x.amount), x.currency || state.currency)}</span></div></div>`).join('');
+  list.innerHTML = (showAllExpenses ? sorted : sorted.slice(0, 6)).map(x => `<div class="transaction-row"><span class="transaction-icon">${icons[x.category] || '•'}</span><div><div class="transaction-title">${escapeHtml(x.note || x.category)}</div><div class="transaction-meta">${escapeHtml(x.category)} · ${dateLabel(x.date)}</div></div><div class="transaction-actions"><button class="tiny-action" data-edit-expense="${x.id}">Edit</button><button class="tiny-action" data-delete-expense="${x.id}">Delete</button><span class="transaction-amount">−${money(Number(x.amount), x.currency || state.currency)}</span></div></div>`).join('');
 }
 function monthDiff(a, b) { return (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth(); }
 function renderGoals() {
@@ -176,6 +183,7 @@ function openGoal(item) {
 document.querySelector('#expenseForm').addEventListener('submit', async e => { if (e.submitter?.value === 'cancel') { e.preventDefault(); document.querySelector('#expenseDialog').close('cancel'); return; } e.preventDefault(); const id = document.querySelector('#expenseId').value || crypto.randomUUID(), item = { id, amount: Number(document.querySelector('#expenseAmount').value), category: document.querySelector('#expenseCategory').value, date: document.querySelector('#expenseDate').value, note: document.querySelector('#expenseNote').value.trim(), currency: state.currency, created: Date.now() }; const i = state.expenses.findIndex(x => x.id === id); if (i < 0) state.expenses.push(item); else state.expenses[i] = { ...state.expenses[i], ...item }; document.querySelector('#expenseDialog').close(); await save(); });
 document.querySelector('#goalForm').addEventListener('submit', async e => { if (e.submitter?.value === 'cancel') { e.preventDefault(); document.querySelector('#goalDialog').close('cancel'); return; } e.preventDefault(); const currency = document.querySelector('#goalCurrency').value.trim().toUpperCase(); if (!isCurrencyCode(currency)) { alert('Enter a valid three-letter currency code.'); return; } if (!state.currencies.includes(currency)) state.currencies.push(currency); const id = document.querySelector('#goalId').value || crypto.randomUUID(), item = { id, name: document.querySelector('#goalName').value.trim(), type: document.querySelector('#goalType').value, target: Number(document.querySelector('#goalTarget').value), saved: Number(document.querySelector('#goalSaved').value || 0), date: document.querySelector('#goalDate').value, currency }; const i = state.goals.findIndex(x => x.id === id); if (i < 0) state.goals.push(item); else state.goals[i] = { ...state.goals[i], ...item }; document.querySelector('#goalDialog').close(); await save(); });
 document.querySelector('#addExpenseTop').onclick = () => openExpense(); document.querySelector('#addFirstExpense').onclick = () => openExpense(); document.querySelector('#addGoalButton').onclick = () => openGoal(); document.querySelector('#createGoalEmpty').onclick = () => openGoal(); document.querySelector('#tipAction').onclick = () => openGoal();
+document.querySelector('#viewAllButton').onclick = () => { showAllExpenses = !showAllExpenses; render(); };
 document.querySelector('#previousMonth').onclick = () => { viewed = new Date(viewed.getFullYear(), viewed.getMonth() - 1, 1); render(); }; document.querySelector('#nextMonth').onclick = () => { viewed = new Date(viewed.getFullYear(), viewed.getMonth() + 1, 1); render(); }; document.querySelector('#thisMonthButton').onclick = () => { const n = new Date(); viewed = new Date(n.getFullYear(), n.getMonth(), 1); render(); };
 document.querySelector('#currency').onchange = async e => { const code = e.target.value.trim().toUpperCase(); if (!isCurrencyCode(code)) { alert('Enter a valid three-letter currency code, such as PLN, TRY, JPY, or CHF.'); e.target.value = state.currency; return; } state.currency = code; if (!state.currencies.includes(code)) state.currencies.push(code); await save(); };
 document.querySelector('#settingsButton').onclick = () => document.querySelector('#settingsDialog').showModal(); document.querySelector('#lockButton').onclick = lockVault;
@@ -253,7 +261,7 @@ async function readStatementPdf(file) {
     }
     const unique = new Map(); for (const row of candidates) unique.set(`${row.date}|${row.amount}|${row.note.toLowerCase()}`, row);
     return { rows: [...unique.values()], currency, pageCount: documentPdf.numPages };
-  } finally { try { await documentPdf?.destroy(); } catch {} try { await task.destroy(); } catch {} bytes.fill(0); }
+  } finally { try { await documentPdf?.destroy(); } catch {} try { await task.destroy(); } catch {} try { bytes.fill(0); } catch {} }
 }
 function renderImportRows() {
   const host = document.querySelector('#importRows');
