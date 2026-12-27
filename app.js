@@ -2,6 +2,7 @@ import * as pdfjsLib from './vendor/pdf.min.mjs';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
+const storage = new URLSearchParams(location.search).has('test-run') ? sessionStorage : localStorage;
 const VAULT_KEY = 'pennywise-v2-vault';
 const LEGACY_KEY = 'pennywise-v1';
 const PBKDF2_ITERATIONS = 310000;
@@ -41,9 +42,9 @@ async function encryptVault(value, key, salt) {
 }
 async function persistState() {
   if (!cryptoKey) throw new Error('Vault is locked');
-  const current = JSON.parse(localStorage.getItem(VAULT_KEY));
+  const current = JSON.parse(storage.getItem(VAULT_KEY));
   const record = await encryptVault(state, cryptoKey, unb64(current.salt));
-  localStorage.setItem(VAULT_KEY, JSON.stringify(record));
+  storage.setItem(VAULT_KEY, JSON.stringify(record));
   render();
 }
 function save() { return persistState().catch(err => { console.error(err); lockVault(); }); }
@@ -117,7 +118,7 @@ function setVaultMode(mode, message = '') {
   document.querySelector('#vaultPassphrase').value = ''; document.querySelector('#vaultConfirm').value = ''; document.querySelector('#vaultError').textContent = '';
 }
 async function initVault() {
-  const vault = localStorage.getItem(VAULT_KEY), legacy = localStorage.getItem(LEGACY_KEY);
+  const vault = storage.getItem(VAULT_KEY), legacy = storage.getItem(LEGACY_KEY);
   if (vault) setVaultMode('unlock');
   else setVaultMode('create', legacy ? 'Create a passphrase to encrypt this device’s existing Pennywise data.' : undefined);
   document.querySelector('#vaultScreen').hidden = false;
@@ -141,7 +142,7 @@ document.addEventListener('keydown', resetAutoLock);
 document.addEventListener('visibilitychange', () => { if (document.hidden && cryptoKey) { clearTimeout(unlockTimer); unlockTimer = setTimeout(lockVault, 30000); } else if (cryptoKey) resetAutoLock(); });
 document.querySelector('#vaultForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const pass = document.querySelector('#vaultPassphrase').value, vault = localStorage.getItem(VAULT_KEY), err = document.querySelector('#vaultError');
+  const pass = document.querySelector('#vaultPassphrase').value, vault = storage.getItem(VAULT_KEY), err = document.querySelector('#vaultError');
   err.textContent = '';
   try {
     if (vault) {
@@ -151,10 +152,10 @@ document.querySelector('#vaultForm').addEventListener('submit', async e => {
     } else {
       if (pass.length < 8) throw new Error('Use a passphrase with at least 8 characters.');
       if (pass !== document.querySelector('#vaultConfirm').value) throw new Error('The passphrases do not match.');
-      const salt = crypto.getRandomValues(new Uint8Array(16)), key = await deriveKey(pass, salt), legacy = localStorage.getItem(LEGACY_KEY);
+      const salt = crypto.getRandomValues(new Uint8Array(16)), key = await deriveKey(pass, salt), legacy = storage.getItem(LEGACY_KEY);
       state = normalizeState(legacy ? JSON.parse(legacy) : emptyState()); cryptoKey = key;
-      localStorage.setItem(VAULT_KEY, JSON.stringify(await encryptVault(state, key, salt)));
-      localStorage.removeItem(LEGACY_KEY);
+      storage.setItem(VAULT_KEY, JSON.stringify(await encryptVault(state, key, salt)));
+      storage.removeItem(LEGACY_KEY);
     }
     document.querySelector('#vaultPassphrase').value = ''; document.querySelector('#vaultConfirm').value = '';
     document.querySelector('#vaultScreen').hidden = true; document.body.classList.remove('locked'); render(); resetAutoLock();
@@ -169,15 +170,15 @@ function openExpense(item) {
 function openGoal(item) {
   document.querySelector('#goalForm').reset(); document.querySelector('#goalId').value = item?.id || ''; document.querySelector('#goalDialogTitle').textContent = item ? 'Edit savings goal' : 'Create a savings goal'; document.querySelector('#goalName').value = item?.name || ''; document.querySelector('#goalType').value = item?.type || 'purchase'; document.querySelector('#goalTarget').value = item?.target || ''; document.querySelector('#goalSaved').value = item?.saved || '0'; document.querySelector('#goalCurrency').value = item?.currency || state.currency; const future = new Date(); future.setMonth(future.getMonth() + 6); document.querySelector('#goalDate').value = item?.date || future.toISOString().slice(0, 10); document.querySelector('#goalDialog').showModal();
 }
-document.querySelector('#expenseForm').addEventListener('submit', async e => { e.preventDefault(); const id = document.querySelector('#expenseId').value || crypto.randomUUID(), item = { id, amount: Number(document.querySelector('#expenseAmount').value), category: document.querySelector('#expenseCategory').value, date: document.querySelector('#expenseDate').value, note: document.querySelector('#expenseNote').value.trim(), currency: state.currency, created: Date.now() }; const i = state.expenses.findIndex(x => x.id === id); if (i < 0) state.expenses.push(item); else state.expenses[i] = { ...state.expenses[i], ...item }; document.querySelector('#expenseDialog').close(); await save(); });
-document.querySelector('#goalForm').addEventListener('submit', async e => { e.preventDefault(); const currency = document.querySelector('#goalCurrency').value.trim().toUpperCase(); if (!isCurrencyCode(currency)) { alert('Enter a valid three-letter currency code.'); return; } if (!state.currencies.includes(currency)) state.currencies.push(currency); const id = document.querySelector('#goalId').value || crypto.randomUUID(), item = { id, name: document.querySelector('#goalName').value.trim(), type: document.querySelector('#goalType').value, target: Number(document.querySelector('#goalTarget').value), saved: Number(document.querySelector('#goalSaved').value || 0), date: document.querySelector('#goalDate').value, currency }; const i = state.goals.findIndex(x => x.id === id); if (i < 0) state.goals.push(item); else state.goals[i] = { ...state.goals[i], ...item }; document.querySelector('#goalDialog').close(); await save(); });
+document.querySelector('#expenseForm').addEventListener('submit', async e => { if (e.submitter?.value === 'cancel') { e.preventDefault(); document.querySelector('#expenseDialog').close('cancel'); return; } e.preventDefault(); const id = document.querySelector('#expenseId').value || crypto.randomUUID(), item = { id, amount: Number(document.querySelector('#expenseAmount').value), category: document.querySelector('#expenseCategory').value, date: document.querySelector('#expenseDate').value, note: document.querySelector('#expenseNote').value.trim(), currency: state.currency, created: Date.now() }; const i = state.expenses.findIndex(x => x.id === id); if (i < 0) state.expenses.push(item); else state.expenses[i] = { ...state.expenses[i], ...item }; document.querySelector('#expenseDialog').close(); await save(); });
+document.querySelector('#goalForm').addEventListener('submit', async e => { if (e.submitter?.value === 'cancel') { e.preventDefault(); document.querySelector('#goalDialog').close('cancel'); return; } e.preventDefault(); const currency = document.querySelector('#goalCurrency').value.trim().toUpperCase(); if (!isCurrencyCode(currency)) { alert('Enter a valid three-letter currency code.'); return; } if (!state.currencies.includes(currency)) state.currencies.push(currency); const id = document.querySelector('#goalId').value || crypto.randomUUID(), item = { id, name: document.querySelector('#goalName').value.trim(), type: document.querySelector('#goalType').value, target: Number(document.querySelector('#goalTarget').value), saved: Number(document.querySelector('#goalSaved').value || 0), date: document.querySelector('#goalDate').value, currency }; const i = state.goals.findIndex(x => x.id === id); if (i < 0) state.goals.push(item); else state.goals[i] = { ...state.goals[i], ...item }; document.querySelector('#goalDialog').close(); await save(); });
 document.querySelector('#addExpenseTop').onclick = () => openExpense(); document.querySelector('#addFirstExpense').onclick = () => openExpense(); document.querySelector('#addGoalButton').onclick = () => openGoal(); document.querySelector('#createGoalEmpty').onclick = () => openGoal(); document.querySelector('#tipAction').onclick = () => openGoal();
 document.querySelector('#previousMonth').onclick = () => { viewed = new Date(viewed.getFullYear(), viewed.getMonth() - 1, 1); render(); }; document.querySelector('#nextMonth').onclick = () => { viewed = new Date(viewed.getFullYear(), viewed.getMonth() + 1, 1); render(); }; document.querySelector('#thisMonthButton').onclick = () => { const n = new Date(); viewed = new Date(n.getFullYear(), n.getMonth(), 1); render(); };
 document.querySelector('#currency').onchange = async e => { const code = e.target.value.trim().toUpperCase(); if (!isCurrencyCode(code)) { alert('Enter a valid three-letter currency code, such as PLN, TRY, JPY, or CHF.'); e.target.value = state.currency; return; } state.currency = code; if (!state.currencies.includes(code)) state.currencies.push(code); await save(); };
 document.querySelector('#settingsButton').onclick = () => document.querySelector('#settingsDialog').showModal(); document.querySelector('#lockButton').onclick = lockVault;
 document.querySelector('#transactions').addEventListener('click', async e => { const edit = e.target.dataset.editExpense, del = e.target.dataset.deleteExpense; if (edit) openExpense(state.expenses.find(x => x.id === edit)); if (del && confirm('Delete this expense?')) { state.expenses = state.expenses.filter(x => x.id !== del); await save(); } });
 document.querySelector('#goalsList').addEventListener('click', async e => { const edit = e.target.dataset.editGoal, del = e.target.dataset.deleteGoal; if (edit) openGoal(state.goals.find(x => x.id === edit)); if (del && confirm('Delete this goal?')) { state.goals = state.goals.filter(x => x.id !== del); await save(); } });
-document.querySelector('#exportData').onclick = () => { const encrypted = localStorage.getItem(VAULT_KEY); if (!encrypted) return; const blob = new Blob([encrypted], { type: 'application/json' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'pennywise-encrypted-backup.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+document.querySelector('#exportData').onclick = () => { const encrypted = storage.getItem(VAULT_KEY); if (!encrypted) return; const blob = new Blob([encrypted], { type: 'application/json' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'pennywise-encrypted-backup.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
 document.querySelector('#resetData').onclick = async () => { if (confirm('Clear all expenses and savings goals saved on this device?')) { const currency = state.currency, currencies = state.currencies; state = { expenses: [], goals: [], currency, currencies }; await save(); } };
 document.querySelector('#loadDemo').onclick = async () => { if (state.expenses.length && !confirm('Add sample expenses to the expenses already here?')) return; const now = new Date(), fmt = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, items = [['Food & dining',22,'Lunch',-1,2],['Transport',18,'Train pass',-1,5],['Shopping',64,'Household items',-1,9],['Food & dining',36,'Groceries',-1,13],['Bills',92,'Utilities',-1,17],['Fun',48,'Movie night',-1,21],['Food & dining',28,'Coffee and lunch',0,2],['Transport',24,'Rideshare',0,4],['Shopping',115,'New shoes',0,6],['Food & dining',41,'Groceries',0,8]]; items.forEach(([category, amount, note, offset, day]) => { const d = new Date(now.getFullYear(), now.getMonth() + offset, day); state.expenses.push({ id: crypto.randomUUID(), category, amount, note, date: fmt(d), currency: state.currency, created: Date.now() + Math.random() }); }); state.goals.push({ id: crypto.randomUUID(), name: 'Weekend getaway', type: 'purchase', target: 900, saved: 250, date: new Date(now.getFullYear(), now.getMonth() + 4, 15).toISOString().slice(0, 10), currency: state.currency }); await save(); };
 
