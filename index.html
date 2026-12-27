@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f7f3">
+  <meta name="description" content="A simple private spending and savings planner.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+  <title>Pennywise — spending & goals</title>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#home" aria-label="Pennywise home"><span class="brand-mark">p</span><span>Pennywise</span></a>
+      <div class="top-actions">
+        <label class="currency-label" for="currency">Currency</label>
+        <select id="currency" aria-label="Currency"><option value="USD">USD $</option><option value="EUR">EUR €</option><option value="GBP">GBP £</option><option value="CAD">CAD $</option><option value="AUD">AUD $</option><option value="INR">INR ₹</option></select>
+        <button class="icon-button" id="settingsButton" aria-label="Data and settings">•••</button>
+      </div>
+    </header>
+
+    <main id="home">
+      <section class="greeting-row">
+        <div><p class="eyebrow" id="todayLabel">YOUR MONEY, MADE CLEAR</p><h1>Spending overview</h1><p class="subhead">A calm look at where your money went—and what you can do next.</p></div>
+        <button class="primary-button" id="addExpenseTop"><span>＋</span> Add expense</button>
+      </section>
+
+      <section class="month-controls" aria-label="Month selection">
+        <button class="month-arrow" id="previousMonth" aria-label="Previous month">‹</button>
+        <h2 id="monthTitle">This month</h2>
+        <button class="month-arrow" id="nextMonth" aria-label="Next month">›</button>
+        <button class="text-button" id="thisMonthButton">Today</button>
+      </section>
+
+      <section class="summary-grid" aria-label="Monthly summary">
+        <article class="card total-card">
+          <div class="card-heading"><span class="eyebrow">SPENT THIS MONTH</span><span class="dot-icon">↗</span></div>
+          <div class="big-number" id="currentTotal">$0</div>
+          <div class="comparison" id="monthComparison">Add expenses to see your month</div>
+          <div class="progress-track"><div class="progress-fill" id="spendProgress"></div></div>
+          <div class="progress-caption"><span id="progressText">Monthly spending trend</span><span id="previousTotalCaption">vs last month</span></div>
+        </article>
+        <article class="card mini-card">
+          <div class="card-heading"><span class="eyebrow">DAILY AVERAGE</span><span class="mini-icon">◷</span></div>
+          <div class="medium-number" id="dailyAverage">$0</div>
+          <p class="muted" id="dailyCaption">Based on this month so far</p>
+        </article>
+        <article class="card mini-card">
+          <div class="card-heading"><span class="eyebrow">TOP CATEGORY</span><span class="mini-icon">⌁</span></div>
+          <div class="medium-number category-number" id="topCategory">—</div>
+          <p class="muted" id="topCategoryCaption">Your biggest spending area</p>
+        </article>
+      </section>
+
+      <section class="content-grid">
+        <div class="main-column">
+          <section class="panel insight-panel">
+            <div class="section-heading"><div><p class="eyebrow">YOUR MONTHLY CHECK-IN</p><h2>What changed</h2></div><span class="sparkle">✳</span></div>
+            <div id="insights" class="insights-list"><div class="empty-insight"><span class="empty-icon">✦</span><div><strong>Your first insight is one expense away</strong><p>Add a few expenses to compare this month with last month.</p></div></div></div>
+          </section>
+
+          <section class="panel transactions-panel">
+            <div class="section-heading"><div><p class="eyebrow">THE DETAILS</p><h2>Recent expenses</h2></div><button class="text-button" id="viewAllButton">View all</button></div>
+            <div id="transactions" class="transaction-list"></div>
+            <div id="emptyTransactions" class="empty-state"><span class="empty-icon">＋</span><h3>No expenses yet</h3><p>Start with one small entry. You can edit or remove it anytime.</p><button class="secondary-button" id="addFirstExpense">Add your first expense</button><button class="demo-button" id="loadDemo">Or preview with sample data</button></div>
+          </section>
+        </div>
+
+        <aside class="side-column">
+          <section class="panel goals-panel">
+            <div class="section-heading"><div><p class="eyebrow">MAKE IT REAL</p><h2>Savings goals</h2></div><button class="round-add" id="addGoalButton" aria-label="Add savings goal">＋</button></div>
+            <div id="goalsList"></div>
+            <div id="emptyGoals" class="goals-empty"><div class="goal-art">◎</div><strong>Give your saving a reason</strong><p>Plan for a purchase or set an investment contribution target.</p><button class="secondary-button full-width" id="createGoalEmpty">Create a goal</button></div>
+          </section>
+          <section class="tip-card"><div class="tip-top"><span class="eyebrow">A SMALL NEXT STEP</span><span>✦</span></div><p id="tipText">A plan gets easier when you give it a number and a date.</p><button class="tip-link" id="tipAction">Make a savings goal <span>→</span></button></section>
+          <section class="privacy-note"><span class="lock-icon">♧</span><p><strong>Your data stays on this device.</strong><br>Nothing is sent to a bank or server in this first version.</p></section>
+        </aside>
+      </section>
+      <footer><span>Pennywise</span><span>Simple tools for a clearer money picture.</span><button id="resetData">Clear my data</button></footer>
+    </main>
+  </div>
+
+  <dialog id="expenseDialog" class="modal">
+    <form method="dialog" id="expenseForm">
+      <div class="modal-heading"><div><p class="eyebrow">QUICK ENTRY</p><h2 id="expenseDialogTitle">Add an expense</h2></div><button class="close-button" value="cancel" aria-label="Close">×</button></div>
+      <input type="hidden" id="expenseId">
+      <label class="field-label" for="expenseAmount">Amount</label><div class="amount-input"><span id="currencySymbol">$</span><input id="expenseAmount" type="number" min="0.01" step="0.01" placeholder="0.00" required inputmode="decimal"></div>
+      <div class="form-row"><div><label class="field-label" for="expenseCategory">Category</label><select id="expenseCategory"><option>Food & dining</option><option>Housing</option><option>Transport</option><option>Shopping</option><option>Bills</option><option>Health</option><option>Fun</option><option>Travel</option><option>Other</option></select></div><div><label class="field-label" for="expenseDate">Date</label><input id="expenseDate" type="date" required></div></div>
+      <label class="field-label" for="expenseNote">Note <span class="optional">optional</span></label><input id="expenseNote" type="text" maxlength="60" placeholder="Coffee with a friend">
+      <div class="modal-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" id="saveExpense" value="default">Save expense</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="goalDialog" class="modal">
+    <form method="dialog" id="goalForm">
+      <div class="modal-heading"><div><p class="eyebrow">PLAN AHEAD</p><h2 id="goalDialogTitle">Create a savings goal</h2></div><button class="close-button" value="cancel" aria-label="Close">×</button></div>
+      <input type="hidden" id="goalId">
+      <label class="field-label" for="goalName">What are you planning for?</label><input id="goalName" type="text" maxlength="40" placeholder="e.g. New laptop" required>
+      <div class="form-row"><div><label class="field-label" for="goalType">Goal type</label><select id="goalType"><option value="purchase">Purchase</option><option value="investment">Investment contribution</option><option value="other">Other savings</option></select></div><div><label class="field-label" for="goalTarget">Target amount</label><input id="goalTarget" type="number" min="1" step="0.01" placeholder="2,000" required inputmode="decimal"></div></div>
+      <div class="form-row"><div><label class="field-label" for="goalSaved">Already saved</label><input id="goalSaved" type="number" min="0" step="0.01" placeholder="0" value="0" inputmode="decimal"></div><div><label class="field-label" for="goalDate">Target date</label><input id="goalDate" type="date" required></div></div>
+      <p class="form-hint">We’ll estimate the monthly amount needed to reach your target. Investment goals are contribution plans only; returns aren’t assumed.</p>
+      <div class="modal-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" value="default">Save goal</button></div>
+    </form>
+  </dialog>
+  <dialog id="settingsDialog" class="modal compact-modal"><form method="dialog"><div class="modal-heading"><div><p class="eyebrow">YOUR DEVICE</p><h2>Data and privacy</h2></div><button class="close-button" value="cancel" aria-label="Close">×</button></div><p class="modal-copy">Your expenses and goals are saved in this browser on this device. They aren’t synced or backed up. Clearing browser data may remove them.</p><button type="button" class="secondary-button full-width" id="exportData">Download a backup (JSON)</button><div class="modal-actions"><button class="primary-button" value="close">Done</button></div></form></dialog>
+  <script src="app.js"></script>
+</body>
+</html>
