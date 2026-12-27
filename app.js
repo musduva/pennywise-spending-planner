@@ -245,7 +245,7 @@ function parseAmount(raw) {
 function categoryFor(note, previousCategory = '') {
   const text = String(note || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   if (/\b(kfc|nowaczyk|yogoland)\b/.test(text)) return 'Restaurant';
-  if (/\b(lidl|biedronka|eko zakatek|zabka|tesco|aldi|kaufland|carrefour|walmart|grocery|groceries|supermarket|greengrocer|warzywniak|sklep spozywczy|zakupy spozywcze)\b/.test(text)) return 'Groceries';
+  if (/\beko\b.*\bzak.{0,6}t?ek\b/.test(text) || /\b(lidl|biedronka|zabka|tesco|aldi|kaufland|carrefour|walmart|grocery|groceries|supermarket|greengrocer|warzywniak|sklep spozywczy|zakupy spozywcze)\b/.test(text)) return 'Groceries';
   if (/\b(banieczka|parking|parkowanie|uber|bolt|taxi|cab|train|rail|metro|bus|tram|pkp|fuel|petrol|gas station|paliwo|bilet|transport|rideshare)\b/.test(text)) return 'Transport';
   if (/\b(restaurant|restauracja|restauracje|cafe|coffee|kawiarnia|bistro|pizzeria|kebab|mcdonald|burger king|lunch|dinner|takeaway|take out|wolt|glovo|food delivery|bar mleczny)\b/.test(text)) return 'Restaurant';
   if (/\b(apteka|pharmacy|doctor|lekarz|klinika|clinic|health|medical|dentist|dentysta|szpital|hospital|zdrowie|apteczny)\b/.test(text)) return 'Health';
