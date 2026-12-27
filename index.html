@@ -105,31 +105,31 @@
 
   <dialog id="expenseDialog" class="modal">
     <form method="dialog" id="expenseForm">
-      <div class="modal-heading"><div><p class="eyebrow">QUICK ENTRY</p><h2 id="expenseDialogTitle">Add an expense</h2></div><button class="close-button" value="cancel" aria-label="Close">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">QUICK ENTRY</p><h2 id="expenseDialogTitle">Add an expense</h2></div><button class="close-button" value="cancel" formnovalidate aria-label="Close">×</button></div>
       <input type="hidden" id="expenseId">
       <label class="field-label" for="expenseAmount">Amount</label><div class="amount-input"><span id="currencySymbol">$</span><input id="expenseAmount" type="number" min="0.01" step="0.01" placeholder="0.00" required inputmode="decimal"></div>
       <div class="form-row"><div><label class="field-label" for="expenseCategory">Category</label><select id="expenseCategory"><option>Food & dining</option><option>Housing</option><option>Transport</option><option>Shopping</option><option>Bills</option><option>Health</option><option>Fun</option><option>Travel</option><option>Other</option></select></div><div><label class="field-label" for="expenseDate">Date</label><input id="expenseDate" type="date" required></div></div>
       <label class="field-label" for="expenseNote">Note <span class="optional">optional</span></label><input id="expenseNote" type="text" maxlength="60" placeholder="Coffee with a friend">
-      <div class="modal-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" id="saveExpense" value="default">Save expense</button></div>
+      <div class="modal-actions"><button class="secondary-button" value="cancel" formnovalidate>Cancel</button><button class="primary-button" id="saveExpense" value="default">Save expense</button></div>
     </form>
   </dialog>
 
   <dialog id="goalDialog" class="modal">
     <form method="dialog" id="goalForm">
-      <div class="modal-heading"><div><p class="eyebrow">PLAN AHEAD</p><h2 id="goalDialogTitle">Create a savings goal</h2></div><button class="close-button" value="cancel" aria-label="Close">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">PLAN AHEAD</p><h2 id="goalDialogTitle">Create a savings goal</h2></div><button class="close-button" value="cancel" formnovalidate aria-label="Close">×</button></div>
       <input type="hidden" id="goalId">
       <label class="field-label" for="goalName">What are you planning for?</label><input id="goalName" type="text" maxlength="40" placeholder="e.g. New laptop" required>
       <div class="form-row"><div><label class="field-label" for="goalType">Goal type</label><select id="goalType"><option value="purchase">Purchase</option><option value="investment">Investment contribution</option><option value="other">Other savings</option></select></div><div><label class="field-label" for="goalTarget">Target amount</label><input id="goalTarget" type="number" min="1" step="0.01" placeholder="2,000" required inputmode="decimal"></div></div>
       <label class="field-label" for="goalCurrency">Goal currency</label><input id="goalCurrency" class="currency-input" type="search" list="currencyList" autocomplete="off" spellcheck="false" required>
       <div class="form-row"><div><label class="field-label" for="goalSaved">Already saved</label><input id="goalSaved" type="number" min="0" step="0.01" placeholder="0" value="0" inputmode="decimal"></div><div><label class="field-label" for="goalDate">Target date</label><input id="goalDate" type="date" required></div></div>
       <p class="form-hint">We’ll estimate the monthly amount needed to reach your target. Investment goals are contribution plans only; returns aren’t assumed.</p>
-      <div class="modal-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" value="default">Save goal</button></div>
+      <div class="modal-actions"><button class="secondary-button" value="cancel" formnovalidate>Cancel</button><button class="primary-button" value="default">Save goal</button></div>
     </form>
   </dialog>
-  <dialog id="settingsDialog" class="modal compact-modal"><form method="dialog"><div class="modal-heading"><div><p class="eyebrow">YOUR DEVICE</p><h2>Data and privacy</h2></div><button class="close-button" value="cancel" aria-label="Close">×</button></div><p class="modal-copy">Your expenses and goals are saved in this browser on this device. They aren’t synced or backed up. Clearing browser data may remove them.</p><button type="button" class="secondary-button full-width" id="exportData">Download a backup (JSON)</button><div class="modal-actions"><button class="primary-button" value="close">Done</button></div></form></dialog>
+  <dialog id="settingsDialog" class="modal compact-modal"><form method="dialog"><div class="modal-heading"><div><p class="eyebrow">YOUR DEVICE</p><h2>Data and privacy</h2></div><button class="close-button" value="cancel" formnovalidate aria-label="Close">×</button></div><p class="modal-copy">Your expenses and goals are saved in this browser on this device. They aren’t synced or backed up. Clearing browser data may remove them.</p><button type="button" class="secondary-button full-width" id="exportData">Download a backup (JSON)</button><div class="modal-actions"><button class="primary-button" value="close">Done</button></div></form></dialog>
   <dialog id="statementDialog" class="modal statement-modal">
     <form method="dialog" id="statementForm">
-      <div class="modal-heading"><div><p class="eyebrow">ON-DEVICE IMPORT</p><h2>Review a statement</h2></div><button class="close-button" value="cancel" aria-label="Close">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">ON-DEVICE IMPORT</p><h2>Review a statement</h2></div><button class="close-button" value="cancel" formnovalidate aria-label="Close">×</button></div>
       <p class="modal-copy">Choose a text-based Revolut PDF. Pennywise reads it locally in this browser. The PDF isn’t uploaded or kept; only the transactions you approve are saved in the encrypted vault.</p>
       <label class="field-label" for="statementFile">PDF statement</label><input id="statementFile" type="file" accept="application/pdf,.pdf">
       <div id="statementStatus" class="import-status" role="status">Choose a statement to preview transactions.</div>
@@ -138,9 +138,9 @@
         <p class="form-hint">Check the dates, amounts, and descriptions before importing. Uncheck transfers, refunds, or anything you don’t want counted as spending.</p>
         <div id="importRows" class="import-rows"></div>
       </div>
-      <div class="modal-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" id="applyImport" type="button" disabled>Import selected</button></div>
+      <div class="modal-actions"><button class="secondary-button" value="cancel" formnovalidate>Cancel</button><button class="primary-button" id="applyImport" type="button" disabled>Import selected</button></div>
     </form>
   </dialog>
-  <script type="module" src="app.js?v=8"></script>
+  <script type="module" src="app.js?v=10"></script>
 </body>
 </html>
