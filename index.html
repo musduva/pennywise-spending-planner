@@ -7,7 +7,7 @@
   <meta name="description" content="A simple private spending and savings planner.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=5">
+  <link rel="stylesheet" href="styles.css?v=6">
   <title>Pennywise — spending & goals</title>
 </head>
 <body class="locked">
@@ -76,6 +76,16 @@
         </article>
       </section>
 
+      <section class="panel spending-breakdown" aria-labelledby="breakdownTitle">
+        <div class="section-heading"><div><p class="eyebrow">WHERE IT WENT</p><h2 id="breakdownTitle">Spending by category</h2></div><strong id="breakdownTotal" class="breakdown-total">$0</strong></div>
+        <div class="breakdown-periods" role="group" aria-label="Spending period">
+          <button type="button" class="period-button" data-period="week">Week</button><button type="button" class="period-button active" data-period="month">1 month</button><button type="button" class="period-button" data-period="3months">3 months</button><button type="button" class="period-button" data-period="6months">6 months</button><button type="button" class="period-button" data-period="year">1 year</button><button type="button" class="period-button" data-period="all">All</button><button type="button" class="period-button" data-period="custom">Custom</button>
+        </div>
+        <div id="customPeriod" class="custom-period" hidden><label>From <input id="breakdownStart" type="date"></label><label>To <input id="breakdownEnd" type="date"></label><span id="customPeriodStatus" class="muted"></span></div>
+        <div class="breakdown-content"><div id="spendingPie" class="spending-pie" role="img" aria-label="Spending by category pie chart"></div><div class="breakdown-legend" id="breakdownLegend"></div></div>
+        <p class="breakdown-hint">Tap a category to see its transactions and change categories.</p>
+      </section>
+
       <section class="content-grid">
         <div class="main-column">
           <section class="panel insight-panel">
@@ -128,6 +138,22 @@
       <div class="modal-actions"><button class="secondary-button" value="cancel" formnovalidate>Cancel</button><button class="primary-button" value="default">Save goal</button></div>
     </form>
   </dialog>
+  <dialog id="categoryDetailDialog" class="modal category-detail-modal">
+    <div class="modal-heading"><div><p class="eyebrow">CATEGORY TRANSACTIONS</p><h2 id="categoryDetailTitle">Groceries</h2></div><button class="close-button" id="closeCategoryDetail" aria-label="Close">×</button></div>
+    <p id="categoryDetailSummary" class="modal-copy"></p>
+    <div class="selection-toolbar"><label class="select-all-label"><input id="selectAllCategoryTransactions" type="checkbox"> Select all <span id="categorySelectionCount">0 selected</span></label><button id="moveSelectedTransactions" class="secondary-button" type="button" disabled>Change category</button></div>
+    <div id="categoryDetailTransactions" class="category-detail-list"></div>
+    <div class="modal-actions"><button class="secondary-button" id="doneCategoryDetail" type="button">Done</button></div>
+  </dialog>
+  <dialog id="moveCategoryDialog" class="modal compact-modal">
+    <form method="dialog" id="moveCategoryForm">
+      <div class="modal-heading"><div><p class="eyebrow">UPDATE CATEGORY</p><h2>Move transaction</h2></div><button class="close-button" value="cancel" formnovalidate aria-label="Close">×</button></div>
+      <label class="field-label" for="moveTargetCategory">New category</label><select id="moveTargetCategory"></select>
+      <fieldset class="move-scope"><legend>Apply this change to</legend><label><input type="radio" name="moveScope" value="selected" checked> Selected transaction(s) only</label><label id="moveVendorScopeWrap"><input id="moveVendorScope" type="radio" name="moveScope" value="vendor"> <span id="moveVendorScopeText">All transactions from this vendor</span></label></fieldset>
+      <p class="form-hint" id="moveScopeHint">Choose whether this applies just to the selected rows or the same vendor’s full history.</p>
+      <div class="modal-actions"><button class="secondary-button" value="cancel" formnovalidate>Cancel</button><button class="primary-button" value="default">Move transactions</button></div>
+    </form>
+  </dialog>
   <dialog id="settingsDialog" class="modal compact-modal"><form method="dialog"><div class="modal-heading"><div><p class="eyebrow">YOUR DEVICE</p><h2>Data and privacy</h2></div><button class="close-button" value="cancel" formnovalidate aria-label="Close">×</button></div><p class="modal-copy">Your expenses and goals are saved in this browser on this device. They aren’t synced or backed up. Clearing browser data may remove them.</p><button type="button" class="secondary-button full-width" id="exportData">Download a backup (JSON)</button><div class="modal-actions"><button class="primary-button" value="close">Done</button></div></form></dialog>
   <dialog id="statementDialog" class="modal statement-modal">
     <form method="dialog" id="statementForm">
@@ -146,6 +172,6 @@
     </form>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="app.js?v=20"></script>
+  <script type="module" src="app.js?v=21"></script>
 </body>
 </html>

@@ -18,6 +18,10 @@ let showAllExpenses = false;
 let unlockTimer = null;
 let pdfReadInProgress = false;
 let toastTimer = null;
+let breakdownPeriod = 'month';
+let activeBreakdownCategory = '';
+let selectedCategoryTransactionIds = new Set();
+let moveTransactionIds = [];
 let viewed = new Date();
 viewed = new Date(viewed.getFullYear(), viewed.getMonth(), 1);
 
@@ -88,8 +92,57 @@ function render() {
   const ranked = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
   document.querySelector('#topCategory').textContent = ranked[0]?.[0] || '—';
   document.querySelector('#topCategoryCaption').textContent = ranked[0] ? `${money(ranked[0][1])} this month` : 'Your biggest spending area';
-  renderInsights(current, prev, ranked, isCurrent); renderExpenses(current); renderGoals();
+  renderInsights(current, prev, ranked, isCurrent); renderExpenses(current); renderGoals(); renderBreakdown();
   document.querySelector('#todayLabel').textContent = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).toUpperCase();
+}
+const breakdownColors = {Groceries:'#7ea75a',Transport:'#4d8da0',Restaurant:'#d28552',Shopping:'#9e7db4',Health:'#d26e77',Services:'#7589b7',Travel:'#d2aa4f',Utilities:'#53a38b',Entertainment:'#c76eab',Other:'#a4aaa3'};
+function localDateIso(date) { return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`; }
+function dateMinusMonths(date, months) { const result = new Date(date.getFullYear(), date.getMonth(), 1); const day = date.getDate(); result.setMonth(result.getMonth() - months); return new Date(result.getFullYear(), result.getMonth(), Math.min(day, new Date(result.getFullYear(), result.getMonth()+1, 0).getDate())); }
+function getBreakdownRange() {
+  const end = localDateIso(new Date()); let start = end, label = '1 month';
+  if (breakdownPeriod === 'week') { const d = new Date(); d.setDate(d.getDate()-6); start = localDateIso(d); label = 'Last 7 days'; }
+  else if (breakdownPeriod === 'month') { start = localDateIso(dateMinusMonths(new Date(), 1)); label = 'Last 1 month'; }
+  else if (breakdownPeriod === '3months' || breakdownPeriod === '6months' || breakdownPeriod === 'year') { const months = breakdownPeriod === 'year' ? 12 : Number(breakdownPeriod.slice(0,-6)); start = localDateIso(dateMinusMonths(new Date(), months)); label = breakdownPeriod === 'year' ? 'Last 1 year' : `Last ${months} months`; }
+  else if (breakdownPeriod === 'all') { const dated = state.expenses.filter(x => (x.currency || state.currency) === state.currency && /^\d{4}-\d{2}-\d{2}$/.test(x.date || '')).map(x => x.date).sort(); start = dated[0] || end; label = 'All time'; }
+  else { start = document.querySelector('#breakdownStart').value; const customEnd = document.querySelector('#breakdownEnd').value; label = 'Custom period'; if (!start || !customEnd || start > customEnd) return { start: '', end: '', label, error: 'Choose a valid start and end date.' }; return { start, end: customEnd, label }; }
+  return { start, end, label };
+}
+function getBreakdownExpenses() { const range = getBreakdownRange(); return { range, expenses: range.start ? state.expenses.filter(x => (x.currency || state.currency) === state.currency && x.date >= range.start && x.date <= range.end) : [] }; }
+function renderBreakdown() {
+  const { range, expenses } = getBreakdownExpenses(), sums = Object.fromEntries(categories.map(c => [c, 0]));
+  for (const item of expenses) sums[categories.includes(item.category) ? item.category : 'Other'] += Number(item.amount) || 0;
+  const totalSpent = Object.values(sums).reduce((a,b) => a+b, 0), entries = categories.map(category => ({category, amount:sums[category], color:breakdownColors[category]})).filter(x => x.amount > 0).sort((a,b) => b.amount-a.amount);
+  document.querySelector('#breakdownTotal').textContent = money(totalSpent);
+  const pie = document.querySelector('#spendingPie'); let angle = 0;
+  const stops = entries.map(x => { const end = angle + (totalSpent ? x.amount / totalSpent * 360 : 0); const stop = `${x.color} ${angle.toFixed(2)}deg ${end.toFixed(2)}deg`; angle = end; return stop; });
+  pie.style.background = stops.length ? `conic-gradient(${stops.join(',')})` : 'conic-gradient(#e9eee8 0deg 360deg)';
+  pie.setAttribute('aria-label', totalSpent ? `${range.label} spending total ${money(totalSpent)}. ${entries.map(x => `${x.category} ${money(x.amount)}`).join(', ')}.` : `No expenses for ${range.label}.`);
+  const custom = document.querySelector('#customPeriod'); custom.hidden = breakdownPeriod !== 'custom';
+  document.querySelector('#customPeriodStatus').textContent = range.error || (breakdownPeriod === 'custom' && range.start ? `${range.start} to ${range.end}` : '');
+  document.querySelectorAll('.period-button').forEach(button => button.classList.toggle('active', button.dataset.period === breakdownPeriod));
+  document.querySelector('#breakdownLegend').innerHTML = categories.map(category => { const amount = sums[category], pct = totalSpent ? Math.round(amount / totalSpent * 100) : 0; return `<button type="button" class="breakdown-category" data-breakdown-category="${escapeHtml(category)}" aria-label="${escapeHtml(category)}, ${money(amount)}, ${pct} percent. View transactions"><span class="category-swatch" style="--category-color:${breakdownColors[category]}"></span><span class="breakdown-category-name">${escapeHtml(category)}</span><strong>${money(amount)}</strong><span class="category-percent">${pct}%</span></button>`; }).join('');
+}
+function vendorKey(note) { return String(note || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ł/g,'l').toLowerCase().replace(/\b(?:card payment|card transaction|debit card|purchase|payment|transaction|pos|revolut|online)\b/g,' ').replace(/\d+/g,' ').replace(/[^a-z]+/g,' ').trim().replace(/\s+/g,' '); }
+function sameVendor(a,b) { const x=vendorKey(a), y=vendorKey(b); return Boolean(x && y && (x===y || (x.length>=4 && y.startsWith(`${x} `)) || (y.length>=4 && x.startsWith(`${y} `)))); }
+function categoryTransactions() { const {expenses}=getBreakdownExpenses(); return expenses.filter(x => x.category === activeBreakdownCategory).sort((a,b)=>b.date.localeCompare(a.date)||(b.created||0)-(a.created||0)); }
+function updateCategorySelection() { const visible=categoryTransactions(), count=visible.filter(x=>selectedCategoryTransactionIds.has(x.id)).length; document.querySelector('#categorySelectionCount').textContent=`${count} selected`; document.querySelector('#moveSelectedTransactions').disabled=!count; const all=document.querySelector('#selectAllCategoryTransactions'); all.checked=visible.length>0&&count===visible.length; all.indeterminate=count>0&&count<visible.length; }
+function renderCategoryTransactions() {
+  const rows=categoryTransactions(), totalAmount=rows.reduce((sum,x)=>sum+(Number(x.amount)||0),0);
+  document.querySelector('#categoryDetailTitle').textContent=activeBreakdownCategory;
+  document.querySelector('#categoryDetailSummary').textContent=`${rows.length} transaction${rows.length===1?'':'s'} · ${money(totalAmount)} in ${getBreakdownRange().label.toLowerCase()}`;
+  document.querySelector('#categoryDetailTransactions').innerHTML=rows.length?rows.map(x=>`<label class="category-transaction"><input type="checkbox" data-category-transaction="${escapeHtml(x.id)}" ${selectedCategoryTransactionIds.has(x.id)?'checked':''}><span class="category-transaction-info"><strong>${escapeHtml(x.note||x.category)}</strong><small>${dateLabel(x.date)} · ${escapeHtml(x.date)} · ${escapeHtml(x.currency||state.currency)}</small></span><strong class="category-transaction-amount">${money(x.amount,x.currency||state.currency)}</strong></label>`).join(''):'<div class="category-empty">No transactions in this category for this period.</div>';
+  updateCategorySelection();
+}
+function openCategoryTransactions(category) { activeBreakdownCategory=category; selectedCategoryTransactionIds.clear(); renderCategoryTransactions(); document.querySelector('#categoryDetailDialog').showModal(); }
+function openMoveCategoryDialog() {
+  moveTransactionIds=categoryTransactions().filter(x=>selectedCategoryTransactionIds.has(x.id)).map(x=>x.id);
+  if(!moveTransactionIds.length)return;
+  document.querySelector('#moveTargetCategory').innerHTML=categories.map(c=>`<option value="${escapeHtml(c)}" ${c===activeBreakdownCategory?'disabled':''}>${escapeHtml(c)}</option>`).join('');
+  const selected=state.expenses.filter(x=>moveTransactionIds.includes(x.id)), keys=[...new Set(selected.map(x=>vendorKey(x.note)).filter(Boolean))], matches=keys.length?state.expenses.filter(x=>keys.some(key=>sameVendor(x.note,key))):[];
+  const radio=document.querySelector('#moveVendorScope'); radio.disabled=!matches.length;
+  document.querySelector('#moveVendorScopeText').textContent=matches.length?`All matching vendor transactions (${matches.length})`:'All vendor transactions (no vendor name available)';
+  document.querySelector('#moveScopeHint').textContent=selected.length===1&&keys[0]?`Vendor: ${selected[0].note||'Unknown'} · ${matches.length} matching transaction${matches.length===1?'':'s'} across all dates.`:`${selected.length} selected · ${matches.length} matching transaction${matches.length===1?'':'s'} for their vendor${keys.length===1?'':'s'} across all dates.`;
+  document.querySelector('#moveCategoryDialog').showModal();
 }
 function renderInsights(current, prev, ranked, isCurrent) {
   const box = document.querySelector('#insights'), cur = total(current), old = total(prev), items = [];
@@ -189,6 +242,26 @@ document.querySelector('#expenseForm').addEventListener('submit', async e => { i
 document.querySelector('#goalForm').addEventListener('submit', async e => { if (e.submitter?.value === 'cancel') { e.preventDefault(); document.querySelector('#goalDialog').close('cancel'); return; } e.preventDefault(); const currency = document.querySelector('#goalCurrency').value.trim().toUpperCase(); if (!isCurrencyCode(currency)) { alert('Enter a valid three-letter currency code.'); return; } if (!state.currencies.includes(currency)) state.currencies.push(currency); const id = document.querySelector('#goalId').value || crypto.randomUUID(), item = { id, name: document.querySelector('#goalName').value.trim(), type: document.querySelector('#goalType').value, target: Number(document.querySelector('#goalTarget').value), saved: Number(document.querySelector('#goalSaved').value || 0), date: document.querySelector('#goalDate').value, currency }; const i = state.goals.findIndex(x => x.id === id); if (i < 0) state.goals.push(item); else state.goals[i] = { ...state.goals[i], ...item }; document.querySelector('#goalDialog').close(); await save(); });
 document.querySelector('#addExpenseTop').onclick = () => openExpense(); document.querySelector('#addFirstExpense').onclick = () => openExpense(); document.querySelector('#addGoalButton').onclick = () => openGoal(); document.querySelector('#createGoalEmpty').onclick = () => openGoal(); document.querySelector('#tipAction').onclick = () => openGoal();
 document.querySelector('#viewAllButton').onclick = () => { showAllExpenses = !showAllExpenses; render(); };
+document.querySelector('.breakdown-periods').addEventListener('click', e => {
+  const button=e.target.closest('[data-period]'); if(!button)return; breakdownPeriod=button.dataset.period;
+  if(breakdownPeriod==='custom'){const today=localDateIso(new Date()); if(!document.querySelector('#breakdownEnd').value)document.querySelector('#breakdownEnd').value=today; if(!document.querySelector('#breakdownStart').value)document.querySelector('#breakdownStart').value=localDateIso(dateMinusMonths(new Date(),1));}
+  renderBreakdown();
+});
+document.querySelector('#breakdownStart').addEventListener('change',renderBreakdown); document.querySelector('#breakdownEnd').addEventListener('change',renderBreakdown);
+document.querySelector('#breakdownLegend').addEventListener('click',e=>{const button=e.target.closest('[data-breakdown-category]');if(button)openCategoryTransactions(button.dataset.breakdownCategory);});
+document.querySelector('#closeCategoryDetail').onclick=()=>document.querySelector('#categoryDetailDialog').close(); document.querySelector('#doneCategoryDetail').onclick=()=>document.querySelector('#categoryDetailDialog').close();
+document.querySelector('#categoryDetailTransactions').addEventListener('change',e=>{const id=e.target.dataset.categoryTransaction;if(!id)return;if(e.target.checked)selectedCategoryTransactionIds.add(id);else selectedCategoryTransactionIds.delete(id);updateCategorySelection();});
+document.querySelector('#selectAllCategoryTransactions').addEventListener('change',e=>{for(const item of categoryTransactions()){if(e.target.checked)selectedCategoryTransactionIds.add(item.id);else selectedCategoryTransactionIds.delete(item.id);}renderCategoryTransactions();});
+document.querySelector('#moveSelectedTransactions').onclick=openMoveCategoryDialog;
+document.querySelector('#moveCategoryForm').addEventListener('submit',async e=>{
+  if(e.submitter?.value==='cancel'){e.preventDefault();document.querySelector('#moveCategoryDialog').close('cancel');return;}
+  e.preventDefault();const target=document.querySelector('#moveTargetCategory').value;if(!categories.includes(target)||!moveTransactionIds.length)return;
+  const selected=state.expenses.filter(x=>moveTransactionIds.includes(x.id)),useVendor=document.querySelector('#moveVendorScope').checked;
+  const changed=useVendor?state.expenses.filter(x=>selected.some(chosen=>sameVendor(x.note,chosen.note))):selected;
+  let count=0;for(const item of changed){if(item.category!==target){item.category=target;count++;}}
+  selectedCategoryTransactionIds.clear();document.querySelector('#moveCategoryDialog').close();await save();renderCategoryTransactions();
+  showToast(count?`Moved ${count} transaction${count===1?'':'s'} to ${target}.`:'Those transactions are already in that category.');
+});
 document.querySelector('#previousMonth').onclick = () => { viewed = new Date(viewed.getFullYear(), viewed.getMonth() - 1, 1); render(); }; document.querySelector('#nextMonth').onclick = () => { viewed = new Date(viewed.getFullYear(), viewed.getMonth() + 1, 1); render(); }; document.querySelector('#thisMonthButton').onclick = () => { const n = new Date(); viewed = new Date(n.getFullYear(), n.getMonth(), 1); render(); };
 document.querySelector('#currency').onchange = async e => { const code = e.target.value.trim().toUpperCase(); if (!isCurrencyCode(code)) { alert('Enter a valid three-letter currency code, such as PLN, TRY, JPY, or CHF.'); e.target.value = state.currency; return; } state.currency = code; if (!state.currencies.includes(code)) state.currencies.push(code); await save(); };
 document.querySelector('#settingsButton').onclick = () => document.querySelector('#settingsDialog').showModal(); document.querySelector('#lockButton').onclick = lockVault;

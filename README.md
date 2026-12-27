@@ -30,6 +30,7 @@ A phone-friendly spending tracker. It stores an encrypted vault in the browser o
 - Duplicate matching uses date, amount, currency, and description. Likely incoming payments are skipped; detected expense rows are saved in the encrypted vault automatically.
 - Statement summary and balance rows are filtered. Unusually large detected amounts (100,000+) are not automatically imported, to reduce the chance that a balance or malformed row distorts spending totals.
 - Expense categories are Groceries, Transport, Restaurant, Shopping, Health, Services, Travel, Utilities, Entertainment, and Other. Known merchants and English or Polish transaction descriptions are matched on-device; existing saved expenses are recategorized when the vault is unlocked.
+- The spending pie chart can show the last week, one, three, or six months, one year, all history, or a custom date range. Select a category to inspect its transactions. Selected transactions can be moved by themselves or together with every matching vendor transaction.
 
 ## Libraries
 
